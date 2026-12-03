@@ -634,7 +634,18 @@ def api_get_portfolio():
     force = request.args.get("refresh", "false").lower() == "true"
     portfolio_id = request.args.get("portfolio_id")
     result = analyze_entire_portfolio(portfolio_id=portfolio_id, force_refresh=force)
-    return jsonify(result)
+    return jsonify(sanitize_payload(result))
+
+@app.route("/api/stock/<symbol>/intelligence", methods=["GET"])
+def api_stock_intelligence(symbol):
+    """Returns verified NSE Corporate Actions, Filings, News & Fear/Caution Assessment."""
+    try:
+        from stock_intelligence import get_stock_intelligence
+        force = request.args.get("refresh", "false").lower() == "true"
+        name = request.args.get("name", "")
+        return jsonify(sanitize_payload(get_stock_intelligence(symbol, company_name=name, force_refresh=force)))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 @app.route("/api/portfolio/analyze", methods=["GET"])
 def api_analyze_stock():
@@ -666,9 +677,10 @@ def api_analyze_stock():
         target1=target1,
         target2=target2,
         target3=target3,
-        target4=target4
+        target4=target4,
+        force_network=True
     )
-    return jsonify(result)
+    return jsonify(sanitize_payload(result))
 
 @app.route("/api/portfolio/item", methods=["POST"])
 def api_add_portfolio_item():

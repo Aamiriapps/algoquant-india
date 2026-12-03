@@ -12,6 +12,10 @@ try:
     from dynamic_universe import get_active_universe
 except ImportError:
     get_active_universe = lambda: LIQUID_UNIVERSE
+try:
+    from stock_intelligence import get_stock_intelligence
+except ImportError:
+    get_stock_intelligence = None
 
 PORTFOLIO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "portfolio.json")
 PORTFOLIO_LOCK = threading.Lock()
@@ -389,10 +393,14 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
     
     curr_ema50 = float(df["ema50"].iloc[-1])
     curr_ema200 = float(df["ema200"].iloc[-1])
+    curr_ema20 = float(df["ema20"].iloc[-1]) if "ema20" in df.columns and not pd.isna(df["ema20"].iloc[-1]) else curr_ema50
     curr_st = float(df["supertrend"].iloc[-1])
     curr_st_dir = int(df["st_dir"].iloc[-1]) # 1: Bullish Green, -1: Bearish Red
     curr_rsi = float(df["rsi14"].iloc[-1])
     curr_atr = float(df["atr"].iloc[-1])
+    curr_adx = float(df["adx14"].iloc[-1]) if "adx14" in df.columns and not pd.isna(df["adx14"].iloc[-1]) else 20.0
+    curr_macd_h = float(df["macd_hist"].iloc[-1]) if "macd_hist" in df.columns and not pd.isna(df["macd_hist"].iloc[-1]) else 0.0
+    curr_roc20 = float(df["roc20"].iloc[-1]) if "roc20" in df.columns and not pd.isna(df["roc20"].iloc[-1]) else 0.0
     
     curr_vol = float(df["volume"].iloc[-1])
     curr_vol_ma = float(df["vol_sma20"].iloc[-1]) if not pd.isna(df["vol_sma20"].iloc[-1]) else curr_vol
@@ -447,9 +455,47 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         sma10_status = "ABOVE" if dist_from_sma10_pct > 0 else "BELOW"
         sma10_flag_text = f"{dist_from_sma10_pct:+.2f}% from 10 SMA"
 
+    # Live Momentum & Growth Regime (determines target expansion & trailing tightness on every refresh)
+    mom_score = sum([
+        1 if (curr_close > curr_ema50 and curr_ema50 > curr_ema200) else 0,
+        1 if curr_st_dir == 1 else 0,
+        1 if curr_rsi >= 58.0 else 0,
+        1 if curr_adx >= 22.0 else 0,
+        1 if curr_roc20 >= 5.0 else 0,
+        1 if (curr_close >= high_52w * 0.96 or curr_macd_h > 0) else 0,
+    ])
+    if curr_st_dir == -1 or mom_score <= 2:
+        momentum_regime = "WEAKENING / PROTECT CAPITAL"
+        momentum_badge = "danger" if curr_st_dir == -1 else "warning"
+        mom_mult = 0.85
+    elif mom_score >= 5:
+        momentum_regime = "HIGH MOMENTUM / GROWTH EXPANSION"
+        momentum_badge = "success"
+        mom_mult = 1.35
+    else:
+        momentum_regime = "STEADY UPTREND"
+        momentum_badge = "cyan"
+        mom_mult = 1.0
+
+    # Verified Live News, Corporate Actions & Risk Assessment
+    intel_data = None
+    display_name = meta["name"]
+    if get_stock_intelligence is not None:
+        try:
+            intel_data = get_stock_intelligence(
+                clean_sym,
+                company_name=meta["name"],
+                force_refresh=force_network,
+                technical_context={"supertrend_dir": curr_st_dir, "rsi14": round(curr_rsi, 1)}
+            )
+            if intel_data and intel_data.get("resolved_name") and "(NSE)" in display_name:
+                display_name = intel_data["resolved_name"]
+        except Exception:
+            intel_data = None
+
     base_result = {
         "symbol": clean_sym,
-        "name": meta["name"],
+        "name": display_name,
         "sector": meta["sector"],
         "is_bought": is_bought,
         "current_price": round(curr_close, 2),
@@ -462,12 +508,18 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         "is_reaching_sma10": is_reaching_sma10,
         "sma10_status": sma10_status,
         "sma10_flag_text": sma10_flag_text,
+        "ema20": round(curr_ema20, 2),
         "ema50": round(curr_ema50, 2),
         "ema200": round(curr_ema200, 2),
         "supertrend": round(curr_st, 2),
         "supertrend_dir": curr_st_dir,
         "supertrend_badge": "BULLISH (BUY)" if curr_st_dir == 1 else "BEARISH (SELL)",
         "rsi14": round(curr_rsi, 1),
+        "adx14": round(curr_adx, 1),
+        "roc20": round(curr_roc20, 2),
+        "momentum_score": mom_score,
+        "momentum_regime": momentum_regime,
+        "momentum_badge": momentum_badge,
         "volume_surge_x": vol_ratio,
         "atr": round(curr_atr, 2),
         "dist_from_ema50_pct": dist_from_ema50_pct,
@@ -478,7 +530,9 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         "dist_to_swing_high_pct": dist_to_swing_high_pct,
         "dist_to_ath_pct": dist_to_ath_pct,
         "target1": round(swing_high, 2),
-        "target2": round(high_52w, 2)
+        "target2": round(high_52w, 2),
+        "intelligence": intel_data,
+        "last_refreshed": datetime.now().strftime("%H:%M:%S")
     }
 
     # =========================================================================
@@ -502,43 +556,70 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             except Exception:
                 hold_days = 0
 
-        # Trailing Stop-Loss: Pegged directly to Supertrend line
-        # If in healthy profit, guarantee at least breakeven buy price
+        # Dynamic Trailing Stop-Loss: Updates automatically on every refresh!
+        # Pegged to Supertrend, ratcheted up to breakeven / EMA20 profit-lock as gains & momentum grow.
         if curr_st_dir == 1:
-            trailing_sl = round(max(buy_price, curr_st) if pnl_pct >= 4.0 else curr_st, 2)
+            dyn_sl = curr_st
+            sl_label = "Live Supertrend Trail"
+            if pnl_pct >= 12.0 and curr_rsi >= 58.0:
+                profit_lock = max(curr_st, curr_ema20 * 0.985, buy_price * 1.05)
+                dyn_sl = min(profit_lock, curr_close * 0.985) if curr_st < curr_close else curr_st
+                sl_label = "Momentum Profit-Lock Trail"
+            elif pnl_pct >= 5.0:
+                profit_lock = max(curr_st, buy_price * 1.01)
+                dyn_sl = min(profit_lock, curr_close * 0.985) if curr_st < curr_close else curr_st
+                sl_label = "Profit-Protected Trail"
+            elif pnl_pct >= 3.0:
+                profit_lock = max(curr_st, buy_price)
+                dyn_sl = min(profit_lock, curr_close * 0.985) if curr_st < curr_close else curr_st
+                sl_label = "Breakeven+ Trail"
+            trailing_sl = round(dyn_sl, 2)
+
+            # Ratchet UP only: if user set an initial_sl below CMP, never move SL below initial_sl,
+            # but ALWAYS advance it upward when live trailing_sl moves higher!
+            if initial_sl and float(initial_sl) > 0 and float(initial_sl) < curr_close:
+                sl_price = round(max(float(initial_sl), trailing_sl), 2)
+                if trailing_sl > float(initial_sl):
+                    sl_label = f"{sl_label} (Up from ₹{float(initial_sl):.0f})"
+            else:
+                sl_price = trailing_sl
         else:
             trailing_sl = round(curr_st, 2)
+            sl_price = trailing_sl
+            sl_label = "Supertrend SELL Stop"
 
-        sl_price = round(float(initial_sl) if initial_sl and float(initial_sl) > 0 else trailing_sl, 2)
         sl_distance_pct = round(((curr_close - sl_price) / curr_close) * 100.0, 2)
+        locked_profit_amt = round((sl_price - buy_price) * qty, 2) if sl_price > buy_price else 0.0
         open_risk_amt = round(max(0.0, curr_close - sl_price) * qty, 2) if curr_st_dir == 1 else 0.0
 
-        # Base risk unit per share for planning targets
-        r_unit = max(buy_price - sl_price, buy_price * 0.025)
+        # Dynamic Risk Unit & Live Forward Targets (always refreshed with CMP, ATR & Momentum)
+        r_unit = max(curr_atr * 1.35, curr_close * 0.025, abs(curr_close - sl_price))
+        step = r_unit * mom_mult
 
-        # Standard R-multiple targets (1.5R, 2.5R, 3.5R, 5.0R)
-        calc_t1 = round(buy_price + 1.5 * r_unit, 2)
-        calc_t2 = round(buy_price + 2.5 * r_unit, 2)
-        calc_t3 = round(buy_price + 3.5 * r_unit, 2)
-        calc_t4 = round(buy_price + 5.0 * r_unit, 2)
+        # Forward-looking targets projected from live CMP (never stuck behind CMP!)
+        calc_t1 = round(curr_close + 1.2 * step, 2)
+        calc_t2 = round(curr_close + 2.2 * step, 2)
+        calc_t3 = round(curr_close + 3.4 * step, 2)
+        calc_t4 = round(curr_close + 5.0 * step, 2)
 
-        # Align with major swing high & ATH milestones if within range
-        if swing_high > buy_price * 1.01 and swing_high < calc_t2:
+        # Snap to structural Swing High & 52W High if cleanly above current price (+1.5%)
+        if swing_high > curr_close * 1.015 and swing_high < calc_t2:
             calc_t1 = round(swing_high, 2)
-        elif swing_high > buy_price * 1.01 and swing_high < calc_t3:
+        elif swing_high > curr_close * 1.015 and swing_high < calc_t3:
             calc_t2 = round(swing_high, 2)
 
-        if high_52w > buy_price * 1.02 and high_52w > calc_t2 and high_52w < calc_t4:
+        if high_52w > curr_close * 1.02 and high_52w > calc_t2 and high_52w < calc_t4:
             calc_t3 = round(high_52w, 2)
 
-        if calc_t2 <= calc_t1: calc_t2 = round(calc_t1 + r_unit, 2)
-        if calc_t3 <= calc_t2: calc_t3 = round(calc_t2 + r_unit, 2)
-        if calc_t4 <= calc_t3: calc_t4 = round(calc_t3 + 1.5 * r_unit, 2)
+        min_gap = max(curr_close * 0.015, step * 0.7)
+        if calc_t2 <= calc_t1: calc_t2 = round(calc_t1 + min_gap, 2)
+        if calc_t3 <= calc_t2: calc_t3 = round(calc_t2 + min_gap, 2)
+        if calc_t4 <= calc_t3: calc_t4 = round(calc_t3 + 1.3 * min_gap, 2)
 
-        final_t1 = float(target1) if target1 and float(target1) > 0 else calc_t1
-        final_t2 = float(target2) if target2 and float(target2) > 0 else calc_t2
-        final_t3 = float(target3) if target3 and float(target3) > 0 else calc_t3
-        final_t4 = float(target4) if target4 and float(target4) > 0 else calc_t4
+        final_t1 = calc_t1
+        final_t2 = calc_t2
+        final_t3 = calc_t3
+        final_t4 = calc_t4
 
         t1_pct = round(((final_t1 - curr_close) / curr_close) * 100.0, 2)
         t2_pct = round(((final_t2 - curr_close) / curr_close) * 100.0, 2)
@@ -552,12 +633,15 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
 
         trade_plan = {
             "entry_price": round(buy_price, 2),
+            "momentum_regime": momentum_regime,
+            "momentum_badge": momentum_badge,
             "sl": {
                 "price": sl_price,
                 "dist_pct": sl_distance_pct,
                 "risk_per_share": round(r_unit, 2),
                 "open_risk_amt": open_risk_amt,
-                "label": "Trailing SL" if curr_st_dir == 1 else "Stop-Loss",
+                "locked_profit_amt": locked_profit_amt,
+                "label": sl_label,
                 "sl_5pct": sl_5pct,
                 "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}"
             },
@@ -659,9 +743,11 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             "pnl_pct": pnl_pct,
             "stop_loss": sl_price,
             "initial_sl": initial_sl or round(curr_st, 2),
-            "trailing_sl": trailing_sl,
+            "trailing_sl": sl_price,
+            "raw_supertrend_sl": round(curr_st, 2),
             "sl_distance_pct": sl_distance_pct,
             "open_risk_amt": open_risk_amt,
+            "locked_profit_amt": locked_profit_amt,
             "target1": final_t1,
             "target2": final_t2,
             "target3": final_t3,
@@ -680,12 +766,11 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
     # CASE 2: NOT BOUGHT (Watchlist / Potential Buy Candidate -> BUY ENTRY ENGINE)
     # =========================================================================
     else:
-        # We ONLY deal with Buy signals in swing trading!
-        # Stop-Loss is pegged to Supertrend (10,3) or custom initial_sl
-        suggested_sl = float(initial_sl) if initial_sl and float(initial_sl) > 0 else (
+        # Always recalculate Watchlist SL & Targets dynamically on every refresh!
+        suggested_sl = (
             round(curr_st, 2) if (curr_st_dir == 1 and curr_st < curr_close) else round(curr_close - 1.5 * curr_atr, 2)
         )
-        risk_per_share = round(max(curr_close - suggested_sl, curr_close * 0.02), 2)
+        risk_per_share = round(max(curr_close - suggested_sl, curr_atr * 1.25, curr_close * 0.02), 2)
         risk_pct = round((risk_per_share / curr_close) * 100.0, 2)
         
         # Position sizing example for ₹2,000 risk
@@ -693,28 +778,29 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         rec_shares = max(1, int(std_risk_budget // risk_per_share))
         rec_investment = round(rec_shares * curr_close, 2)
 
-        # Standard R-multiple targets
-        calc_t1 = round(curr_close + 1.5 * risk_per_share, 2)
-        calc_t2 = round(curr_close + 2.5 * risk_per_share, 2)
-        calc_t3 = round(curr_close + 3.5 * risk_per_share, 2)
-        calc_t4 = round(curr_close + 5.0 * risk_per_share, 2)
+        # Momentum-adaptive R-multiple targets
+        step_w = risk_per_share * mom_mult
+        calc_t1 = round(curr_close + 1.5 * step_w, 2)
+        calc_t2 = round(curr_close + 2.5 * step_w, 2)
+        calc_t3 = round(curr_close + 3.5 * step_w, 2)
+        calc_t4 = round(curr_close + 5.0 * step_w, 2)
 
-        if swing_high > curr_close * 1.01 and swing_high < calc_t2:
+        if swing_high > curr_close * 1.015 and swing_high < calc_t2:
             calc_t1 = round(swing_high, 2)
-        elif swing_high > curr_close * 1.01 and swing_high < calc_t3:
+        elif swing_high > curr_close * 1.015 and swing_high < calc_t3:
             calc_t2 = round(swing_high, 2)
 
         if high_52w > curr_close * 1.02 and high_52w > calc_t2 and high_52w < calc_t4:
             calc_t3 = round(high_52w, 2)
 
-        if calc_t2 <= calc_t1: calc_t2 = round(calc_t1 + risk_per_share, 2)
-        if calc_t3 <= calc_t2: calc_t3 = round(calc_t2 + risk_per_share, 2)
-        if calc_t4 <= calc_t3: calc_t4 = round(calc_t3 + 1.5 * risk_per_share, 2)
+        if calc_t2 <= calc_t1: calc_t2 = round(calc_t1 + step_w, 2)
+        if calc_t3 <= calc_t2: calc_t3 = round(calc_t2 + step_w, 2)
+        if calc_t4 <= calc_t3: calc_t4 = round(calc_t3 + 1.5 * step_w, 2)
 
-        final_t1 = float(target1) if target1 and float(target1) > 0 else calc_t1
-        final_t2 = float(target2) if target2 and float(target2) > 0 else calc_t2
-        final_t3 = float(target3) if target3 and float(target3) > 0 else calc_t3
-        final_t4 = float(target4) if target4 and float(target4) > 0 else calc_t4
+        final_t1 = calc_t1
+        final_t2 = calc_t2
+        final_t3 = calc_t3
+        final_t4 = calc_t4
 
         t1_pct = round(((final_t1 - curr_close) / curr_close) * 100.0, 2)
         t2_pct = round(((final_t2 - curr_close) / curr_close) * 100.0, 2)
@@ -728,6 +814,8 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
 
         trade_plan = {
             "entry_price": round(curr_close, 2),
+            "momentum_regime": momentum_regime,
+            "momentum_badge": momentum_badge,
             "sl": {
                 "price": suggested_sl,
                 "dist_pct": round(((curr_close - suggested_sl) / curr_close) * 100.0, 2),
@@ -1222,6 +1310,16 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 "type": "warning",
                 "symbol": h["symbol"],
                 "message": f"⚡ 10 SMA PROXIMITY ALERT: {h['symbol']} is reaching its 10 SMA at ₹{h.get('sma10')} (CMP ₹{h.get('current_price')}, {reach_info}). Watch for key short-term moving average reaction."
+            })
+
+        # Verified Exchange Filing / News Fear & Caution Alert
+        intel = h.get("intelligence") or {}
+        assess = intel.get("assessment") or {}
+        if assess.get("verdict") == "HIGH_RISK":
+            risk_alerts.append({
+                "type": "danger",
+                "symbol": h["symbol"],
+                "message": f"⚠️ {h['symbol']} NEWS/FILING RISK ALERT: {assess.get('should_fear_summary', '')}"
             })
 
     # History Performance Stats & Annualized Rate of Return

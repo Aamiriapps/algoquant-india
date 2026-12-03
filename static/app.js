@@ -1700,7 +1700,7 @@ async function fetchPortfolioData(force = false) {
 
     try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000);
+        const timeoutId = setTimeout(() => controller.abort(), 25000);
         const url = `/api/portfolio?refresh=${force}${portfolioState.activePortfolioId ? `&portfolio_id=${portfolioState.activePortfolioId}` : ''}`;
         const resp = await fetch(url, { signal: controller.signal });
         clearTimeout(timeoutId);
@@ -1727,6 +1727,9 @@ async function fetchPortfolioData(force = false) {
             renderWatchlist();
             renderHistory();
             fetchPortfoliosList(); // keeps tab count badges synchronized
+            if (force && typeof showNotification === 'function') {
+                showNotification('Live prices, dynamic SL/Targets & verified NSE news refreshed!', 'success');
+            }
         }
     } catch (err) {
         console.error('Portfolio Fetch Error:', err);
@@ -1834,6 +1837,84 @@ function renderPortfolioSummary() {
     }
 }
 
+function escHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+// Render Verified News, Corporate Actions & Fear/Caution Assessment Panel
+function renderStockIntelligencePanel(intel, symbol) {
+    if (!intel || !intel.assessment) {
+        return '';
+    }
+    const a = intel.assessment;
+    const badgeClass = a.badge === 'danger' ? 'badge-danger' : (a.badge === 'warning' ? 'badge-warning' : (a.badge === 'success' ? 'badge-success' : 'badge-cyan'));
+    const borderTone = a.verdict === 'HIGH_RISK' ? 'intel-risk-high' : (a.verdict === 'CAUTION' ? 'intel-risk-caution' : (a.verdict === 'POSITIVE' ? 'intel-risk-positive' : 'intel-risk-neutral'));
+
+    const upcoming = intel.upcoming_events || [];
+    const ca = intel.corporate_actions || [];
+    const filings = intel.announcements || [];
+    const news = intel.news || [];
+    const totalCount = upcoming.length + ca.length + filings.length + news.length;
+
+    const renderEventRows = (items, kind) => {
+        if (!items || items.length === 0) return '';
+        return items.map(it => {
+            const impBadge = it.badge === 'danger' ? 'badge-danger' : (it.badge === 'warning' ? 'badge-warning' : (it.badge === 'success' ? 'badge-success' : 'badge-secondary'));
+            const titleText = it.subject || (it.purpose ? `${it.purpose}${it.details ? ' — ' + it.details : ''}` : it.title) || '';
+            const dateText = it.ex_date ? `Ex-Date: ${it.ex_date}` : (it.date || '');
+            const linkHtml = it.link ? `<a href="${escHtml(it.link)}" target="_blank" rel="noopener" class="intel-link"><i class="fa-solid fa-arrow-up-right-from-square"></i> Verify Source</a>` : '';
+            return `
+                <div class="intel-item-row">
+                    <div class="intel-item-top">
+                        <span class="badge ${impBadge}" style="font-size:0.65rem;">${escHtml(it.impact_label || kind)}</span>
+                        <span class="intel-item-meta">${escHtml(it.source || kind)} &bull; ${escHtml(dateText)}</span>
+                        ${linkHtml}
+                    </div>
+                    <div class="intel-item-title">${escHtml(titleText)}</div>
+                    ${it.effect_note ? `<div class="intel-item-effect"><i class="fa-solid fa-scale-balanced"></i> <strong>Impact:</strong> ${escHtml(it.effect_note)}</div>` : ''}
+                </div>
+            `;
+        }).join('');
+    };
+
+    return `
+        <div class="intel-panel ${borderTone}">
+            <div class="intel-verdict-bar">
+                <div class="intel-verdict-left">
+                    <span class="badge ${badgeClass}"><i class="fa-solid ${a.verdict === 'HIGH_RISK' ? 'fa-triangle-exclamation' : (a.verdict === 'CAUTION' ? 'fa-eye' : 'fa-shield-check')}"></i> ${escHtml(a.verdict_title)}</span>
+                    <span class="intel-verified-tag"><i class="fa-solid fa-certificate text-cyan"></i> 100% Verified NSE &amp; News (${escHtml(intel.fetched_at || 'Live')})</span>
+                </div>
+            </div>
+            <div class="intel-fear-summary">
+                <strong>Fear / Caution Check:</strong> ${escHtml(a.should_fear_summary)}
+            </div>
+            <details class="intel-details">
+                <summary class="intel-details-toggle">
+                    <span><i class="fa-solid fa-newspaper"></i> View Corporate Actions, NSE Filings &amp; News (${totalCount} verified items)</span>
+                    <span class="intel-pills-mini">
+                        ${upcoming.length ? `<span class="badge badge-warning" style="font-size:0.65rem;">${upcoming.length} Upcoming</span>` : ''}
+                        ${ca.length ? `<span class="badge badge-cyan" style="font-size:0.65rem;">${ca.length} Corp Actions</span>` : ''}
+                        ${filings.length ? `<span class="badge badge-secondary" style="font-size:0.65rem;">${filings.length} NSE Filings</span>` : ''}
+                        ${news.length ? `<span class="badge badge-secondary" style="font-size:0.65rem;">${news.length} News</span>` : ''}
+                    </span>
+                </summary>
+                <div class="intel-details-body">
+                    ${totalCount === 0 ? `<div class="intel-empty">No recent corporate actions, exchange filings, or news found for ${escHtml(symbol)} in the last 45–60 days.</div>` : `
+                        ${upcoming.length ? `<div class="intel-group-title"><i class="fa-solid fa-calendar-check text-amber"></i> Upcoming NSE Events / Board Meetings</div>${renderEventRows(upcoming, 'Upcoming Event')}` : ''}
+                        ${ca.length ? `<div class="intel-group-title"><i class="fa-solid fa-coins text-cyan"></i> Corporate Actions (Dividends / Splits / Bonus)</div>${renderEventRows(ca, 'Corporate Action')}` : ''}
+                        ${filings.length ? `<div class="intel-group-title"><i class="fa-solid fa-building-columns text-purple"></i> Official NSE Corporate Filings</div>${renderEventRows(filings, 'NSE Filing')}` : ''}
+                        ${news.length ? `<div class="intel-group-title"><i class="fa-solid fa-newspaper text-green"></i> Verified Market News</div>${renderEventRows(news, 'News')}` : ''}
+                    `}
+                </div>
+            </details>
+        </div>
+    `;
+}
+
 // Render Pro Trade Plan Strip & Targets (SL, T1, T2, T3, T4)
 function renderTradePlanStrip(plan, isBought = true) {
     if (!plan) return '';
@@ -1844,64 +1925,74 @@ function renderTradePlanStrip(plan, isBought = true) {
     const t4 = plan.t4 || {};
 
     const formatNum = (n) => (n != null && !isNaN(n)) ? Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '--';
+    const momRegime = plan.momentum_regime || 'STEADY UPTREND';
+    const momBadge = plan.momentum_badge || 'cyan';
+    const slDistVal = Number(sl.dist_pct || 0);
+    const slDistText = slDistVal >= 0 ? `-${slDistVal}% below CMP` : `BREACHED (+${Math.abs(slDistVal)}%)`;
 
     return `
         <!-- Pro Trade Plan & Targets (SL, T1, T2, T3, T4) -->
         <div class="trade-plan-container">
             <div class="trade-plan-header">
-                <span class="tp-title"><i class="fa-solid fa-crosshairs"></i> ALGO TRADE PLAN & TARGETS</span>
-                <span class="tp-sub">${isBought ? 'Execution & Profit Booking Roadmap' : 'Planned Levels for Swing Entry'}</span>
+                <span class="tp-title"><i class="fa-solid fa-crosshairs"></i> LIVE ADAPTIVE TRADE PLAN &amp; TARGETS</span>
+                <span class="tp-sub" style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                    <span class="badge badge-${momBadge}" style="font-size:0.65rem;"><i class="fa-solid fa-gauge-high"></i> ${escHtml(momRegime)}</span>
+                    <span>${isBought ? 'Auto-updated SL &amp; forward targets on every refresh' : 'Dynamic Levels for Swing Entry'}</span>
+                </span>
             </div>
             <div class="trade-plan-grid">
                 <!-- Stop Loss -->
                 <div class="tp-card tp-card-sl">
-                    <div class="tp-card-badge tp-badge-sl"><i class="fa-solid fa-shield-halved"></i> SL (Supertrend)</div>
+                    <div class="tp-card-badge tp-badge-sl"><i class="fa-solid fa-shield-halved"></i> Live Trailing SL</div>
                     <div class="tp-card-price text-red">₹${formatNum(sl.price)}</div>
-                    <div class="tp-card-sub text-red">-${sl.dist_pct || 0}% (${sl.label || 'Supertrend SL'})</div>
+                    <div class="tp-card-sub text-red">${slDistText} (${escHtml(sl.label || 'Trailing SL')})</div>
                     <div style="margin-top:6px; padding-top:4px; border-top:1px dashed rgba(255,255,255,0.15); font-size:0.75rem; color:var(--text-secondary); line-height:1.2;">
                         <span style="color:var(--accent-gold); font-weight:700;"><i class="fa-solid fa-shield-halved"></i> 5% Rule SL:</span>
                         <strong style="color:#fff;">₹${formatNum(sl.sl_5pct || (plan.entry_price * 0.95))}</strong>
                     </div>
-                    ${sl.open_risk_amt != null ? `<div class="tp-card-profit text-red" style="margin-top:3px;">Risk: ₹${formatNum(sl.open_risk_amt)}</div>` : ''}
+                    ${sl.locked_profit_amt > 0
+                        ? `<div class="tp-card-profit text-green" style="margin-top:3px;">Locked Profit: +₹${formatNum(sl.locked_profit_amt)}</div>`
+                        : (sl.open_risk_amt != null ? `<div class="tp-card-profit text-red" style="margin-top:3px;">Open Risk: ₹${formatNum(sl.open_risk_amt)}</div>` : '')
+                    }
                 </div>
 
-                <!-- Target 1 (1.5R) -->
+                <!-- Target 1 -->
                 <div class="tp-card tp-card-target ${t1.is_hit ? 'tp-hit' : ''}">
                     <div class="tp-card-badge tp-badge-t1">
-                        ${t1.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T1 &bull; 1.5R
+                        ${t1.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T1 &bull; Live
                     </div>
                     <div class="tp-card-price text-green">₹${formatNum(t1.price)}</div>
-                    <div class="tp-card-sub text-green">+${t1.dist_pct || 0}%</div>
+                    <div class="tp-card-sub text-green">+${t1.dist_pct || 0}% from CMP</div>
                     <div class="tp-card-profit text-green">+₹${formatNum(t1.profit)}</div>
                 </div>
 
-                <!-- Target 2 (2.5R) -->
+                <!-- Target 2 -->
                 <div class="tp-card tp-card-target ${t2.is_hit ? 'tp-hit' : ''}">
                     <div class="tp-card-badge tp-badge-t2">
-                        ${t2.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T2 &bull; 2.5R
+                        ${t2.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T2 &bull; Live
                     </div>
                     <div class="tp-card-price text-green">₹${formatNum(t2.price)}</div>
-                    <div class="tp-card-sub text-green">+${t2.dist_pct || 0}%</div>
+                    <div class="tp-card-sub text-green">+${t2.dist_pct || 0}% from CMP</div>
                     <div class="tp-card-profit text-green">+₹${formatNum(t2.profit)}</div>
                 </div>
 
-                <!-- Target 3 (3.5R / ATH) -->
+                <!-- Target 3 -->
                 <div class="tp-card tp-card-target ${t3.is_hit ? 'tp-hit' : ''}">
                     <div class="tp-card-badge tp-badge-t3">
-                        ${t3.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T3 &bull; 3.5R
+                        ${t3.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T3 &bull; Live/ATH
                     </div>
                     <div class="tp-card-price text-cyan">₹${formatNum(t3.price)}</div>
-                    <div class="tp-card-sub text-cyan">+${t3.dist_pct || 0}%</div>
+                    <div class="tp-card-sub text-cyan">+${t3.dist_pct || 0}% from CMP</div>
                     <div class="tp-card-profit text-cyan">+₹${formatNum(t3.profit)}</div>
                 </div>
 
-                <!-- Target 4 (5.0R Runner) -->
+                <!-- Target 4 (Runner) -->
                 <div class="tp-card tp-card-target ${t4.is_hit ? 'tp-hit' : ''}">
                     <div class="tp-card-badge tp-badge-t4">
-                        ${t4.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T4 &bull; 5.0R
+                        ${t4.is_hit ? '<i class="fa-solid fa-circle-check"></i> ' : ''}T4 &bull; Runner
                     </div>
                     <div class="tp-card-price" style="color:#c084fc;">₹${formatNum(t4.price)}</div>
-                    <div class="tp-card-sub" style="color:#c084fc;">+${t4.dist_pct || 0}%</div>
+                    <div class="tp-card-sub" style="color:#c084fc;">+${t4.dist_pct || 0}% from CMP</div>
                     <div class="tp-card-profit" style="color:#c084fc;">+₹${formatNum(t4.profit)}</div>
                 </div>
             </div>
@@ -2053,6 +2144,9 @@ function renderHoldings() {
                         <strong>Technical Reasoning:</strong> ${(h.reasons || []).join(' ')}
                     </div>
                 </div>
+
+                <!-- Verified Live News, Corporate Actions & Fear/Caution Assessment -->
+                ${renderStockIntelligencePanel(h.intelligence, h.symbol)}
 
                 <!-- Card Bottom Actions -->
                 <div class="p-card-bottom">
@@ -2392,6 +2486,9 @@ function renderWatchlist() {
                         <strong>Technical Reasons:</strong> ${(w.reasons || []).join(' ')}
                     </div>
                 </div>
+
+                <!-- Verified Live News, Corporate Actions & Fear/Caution Assessment -->
+                ${renderStockIntelligencePanel(w.intelligence, w.symbol)}
 
                 <!-- Bottom Actions -->
                 <div class="p-card-bottom">
@@ -2910,6 +3007,8 @@ async function runQuickAnalysis() {
                     <strong>Technical Reasoning:</strong> ${(data.reasons || []).join(' ')}
                 </div>
             </div>
+
+            ${renderStockIntelligencePanel(data.intelligence, data.symbol)}
         `;
     } catch (e) {
         previewContainer.innerHTML = `<div class="text-red">Error analyzing stock: ${e.message}</div>`;
