@@ -3,9 +3,12 @@ import sys
 import json
 import csv
 import io
+import math
 import time
+import traceback
 import threading
 from datetime import datetime, timezone, timedelta, time as d_time
+import numpy as np
 from flask import Flask, jsonify, request, send_from_directory, Response
 from flask_cors import CORS
 from algo_engine import run_full_scan, get_chart_data, LIQUID_UNIVERSE
@@ -77,11 +80,16 @@ def load_disk_cache(mode: str):
     return None
 
 def sanitize_payload(obj):
-    """Recursively purges any NaN or Inf floats to guarantee strict, crash-proof browser JSON."""
-    if isinstance(obj, float):
-        if np.isnan(obj) or np.isinf(obj):
+    """Recursively purges any NaN/Inf floats and numpy scalars for strict browser JSON."""
+    if isinstance(obj, (np.floating, float)):
+        val = float(obj)
+        if math.isnan(val) or math.isinf(val):
             return 0.0
-        return obj
+        return val
+    elif isinstance(obj, np.integer):
+        return int(obj)
+    elif isinstance(obj, np.bool_):
+        return bool(obj)
     elif isinstance(obj, dict):
         return {k: sanitize_payload(v) for k, v in obj.items()}
     elif isinstance(obj, list):
@@ -123,6 +131,12 @@ SCAN_CACHE = {
     }
 }
 
+def is_nse_market_open() -> bool:
+    """Returns True during NSE regular market hours (Mon-Fri 09:15 - 15:30 IST)."""
+    now_utc = datetime.now(timezone.utc)
+    ist = now_utc + timedelta(hours=5, minutes=30)
+    return (ist.weekday() < 5) and (d_time(9, 15) <= ist.time() <= d_time(15, 30))
+
 def background_cache_worker(mode: str):
     """Refreshes cache in background thread without blocking web server."""
     global SCAN_CACHE
@@ -130,7 +144,7 @@ def background_cache_worker(mode: str):
         return
     SCAN_CACHE[mode]["is_scanning"] = True
     try:
-        print(f"[{mode.upper()}] Starting background scan across Nifty 500 stocks...")
+        print(f"[{mode.upper()}] Starting background scan across Nifty 500 stocks...", flush=True)
         if mode == "momentum" and run_momentum_screener:
             data = run_momentum_screener(top_n=None, force_refresh=True)
         elif mode == "rsi" and run_rsi_screener:
@@ -141,10 +155,11 @@ def background_cache_worker(mode: str):
         SCAN_CACHE[mode]["data"] = clean_data
         SCAN_CACHE[mode]["last_scanned"] = datetime.now().isoformat()
         save_disk_cache(mode, clean_data)
-        triggers = data.get("total_triggers_found", 0) if data else 0
-        print(f"[{mode.upper()}] Background scan complete! {triggers} triggers found.")
+        triggers = clean_data.get("total_triggers_found", 0) if clean_data else 0
+        print(f"[{mode.upper()}] Background scan complete! {triggers} triggers found.", flush=True)
     except Exception as e:
-        print(f"Error caching {mode} scan: {e}")
+        print(f"Error caching {mode} scan: {e}", flush=True)
+        traceback.print_exc()
     finally:
         SCAN_CACHE[mode]["is_scanning"] = False
 
@@ -231,7 +246,7 @@ def api_scan():
     """
     mode = request.args.get("mode", "daily").lower()
     if mode not in ["daily", "intraday", "momentum", "rsi"]:
-        mode = "daily"
+        return jsonify({"status": "ignored", "message": f"Invalid scan mode '{mode}'", "signals": []}), 400
         
     force_refresh = request.args.get("refresh", "false").lower() == "true"
     buy_only = request.args.get("buy_only", "true").lower() == "true" if mode == "daily" else False
@@ -240,8 +255,18 @@ def api_scan():
     
     global SCAN_CACHE
     now_ts = time.time()
-    # Cache Max-Age: 5 minutes (300s) for Intraday mode, 30 minutes (1800s) for Daily, Momentum & RSI modes
-    max_cache_age_sec = 300.0 if mode == "intraday" else 1800.0
+    # During live market hours: 2 mins for Intraday, 5 mins for Daily / Momentum / RSI
+    # After hours: 30 mins
+    if is_nse_market_open():
+        max_cache_age_sec = 120.0 if mode == "intraday" else 300.0
+    else:
+        max_cache_age_sec = 300.0 if mode == "intraday" else 1800.0
+
+    # Also treat any cache from an earlier calendar day as stale if market has opened today
+    now_ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    today_open_ist = now_ist.replace(hour=9, minute=15, second=0, microsecond=0)
+    def _is_from_before_todays_open(dt_obj):
+        return (now_ist.weekday() < 5) and (now_ist >= today_open_ist) and (dt_obj.date() < now_ist.date() or (dt_obj.date() == now_ist.date() and dt_obj.time() < d_time(9, 15)))
 
     if not force_refresh:
         # Check in-memory cache and its age
@@ -252,7 +277,7 @@ def api_scan():
             try:
                 scanned_dt = datetime.fromisoformat(last_scanned_str)
                 age = (datetime.now() - scanned_dt).total_seconds()
-                is_mem_fresh = (age < max_cache_age_sec)
+                is_mem_fresh = (age < max_cache_age_sec) and not _is_from_before_todays_open(scanned_dt)
             except Exception:
                 is_mem_fresh = False
 
@@ -265,17 +290,18 @@ def api_scan():
             file_path = os.path.join(CACHE_DIR, f"scan_{mode}.json")
             file_mtime = os.path.getmtime(file_path) if os.path.exists(file_path) else 0
             file_age = now_ts - file_mtime
+            file_dt = datetime.fromtimestamp(file_mtime) if file_mtime else datetime(2000, 1, 1)
 
             # If disk cache is fresh, serve it immediately
-            if file_age < max_cache_age_sec:
+            if file_age < max_cache_age_sec and not _is_from_before_todays_open(file_dt):
                 SCAN_CACHE[mode]["data"] = disk_data
-                SCAN_CACHE[mode]["last_scanned"] = datetime.fromtimestamp(file_mtime).isoformat()
+                SCAN_CACHE[mode]["last_scanned"] = file_dt.isoformat()
                 return jsonify(disk_data)
             
             # If disk cache is expired, serve stale data immediately while auto-refreshing in background
             SCAN_CACHE[mode]["data"] = disk_data
             if not SCAN_CACHE[mode]["is_scanning"]:
-                print(f"[{mode.upper()}] Cache expired (age: {file_age/60:.1f} mins). Triggering auto-refresh in background...")
+                print(f"[{mode.upper()}] Cache expired (age: {file_age/60:.1f} mins). Triggering auto-refresh in background...", flush=True)
                 threading.Thread(target=background_cache_worker, args=(mode,), daemon=True).start()
             res = dict(disk_data)
             res["is_updating"] = True
@@ -814,12 +840,13 @@ if __name__ == "__main__":
     else:
         print(f"Server starting on http://localhost:{port} ...")
     
-    # Pre-warm Daily and Intraday scans concurrently in background threads
-    print("[1/2] Launching Daily 50 EMA scan across Nifty 500 stocks in background...")
-    threading.Thread(target=background_cache_worker, args=("daily",), daemon=True).start()
-    
-    print("[2/2] Launching Intraday 200 EMA scan in background...")
-    threading.Thread(target=background_cache_worker, args=("intraday",), daemon=True).start()
+    # Pre-warm Daily, Intraday, Momentum, and RSI scans sequentially in background to avoid Yahoo 429 rate-limits
+    def startup_prewarm_sequence():
+        for m in ["daily", "intraday", "momentum", "rsi"]:
+            background_cache_worker(m)
+
+    print("[STARTUP] Launching staggered background pre-warm (daily -> intraday -> momentum -> rsi)...", flush=True)
+    threading.Thread(target=startup_prewarm_sequence, daemon=True).start()
     
     print(f"\nServer ready! Open in browser: http://localhost:{port}")
     print("Press Ctrl+C in this console window anytime to stop the server.\n")

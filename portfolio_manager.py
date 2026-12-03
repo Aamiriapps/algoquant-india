@@ -1060,7 +1060,7 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
         PORTFOLIO_CACHE.pop(p_id, None)
     elif p_id in PORTFOLIO_CACHE:
         cache_entry = PORTFOLIO_CACHE[p_id]
-        if now_ts - cache_entry.get("timestamp", 0) < 30.0:
+        if now_ts - cache_entry.get("timestamp", 0) < 15.0:
             cached_data = cache_entry.get("data")
             if cached_data:
                 cached_data["all_portfolios"] = get_all_portfolios_meta()
@@ -1101,7 +1101,7 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 target2=float(h.get("target2", 0)) if h.get("target2") else None,
                 target3=float(h.get("target3", 0)) if h.get("target3") else None,
                 target4=float(h.get("target4", 0)) if h.get("target4") else None,
-                force_network=force_refresh
+                force_network=True
             ): h for h in holdings
         }
 
@@ -1116,7 +1116,7 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 target2=float(w.get("target2", 0)) if w.get("target2") else None,
                 target3=float(w.get("target3", 0)) if w.get("target3") else None,
                 target4=float(w.get("target4", 0)) if w.get("target4") else None,
-                force_network=force_refresh
+                force_network=True
             ): w for w in watchlist
         }
 

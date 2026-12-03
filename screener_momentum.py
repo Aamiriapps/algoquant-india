@@ -197,7 +197,14 @@ def enrich_momentum_stock(stock: dict) -> dict:
 
     if df is not None and len(df) >= 20:
         latest_close = safe_num(df['close'].iloc[-1], screener_cmp, 2)
-        curr_close = latest_close if latest_close > 0 else screener_cmp
+        last_dt = df['date'].iloc[-1] if 'date' in df.columns else None
+        latest_date_str = last_dt.strftime("%Y-%m-%d") if hasattr(last_dt, 'strftime') else datetime.now().strftime("%Y-%m-%d")
+        # If OHLCV disk fallback is from a prior day while Screener.in scraped a fresher CMP today, prefer screener_cmp
+        is_ohlcv_stale = hasattr(last_dt, 'date') and (last_dt.date() < datetime.now().date()) and (datetime.now().weekday() < 5) and (datetime.now().hour >= 9)
+        if is_ohlcv_stale and screener_cmp > 0:
+            curr_close = screener_cmp
+        else:
+            curr_close = latest_close if latest_close > 0 else screener_cmp
         
         # 50 DMA and 200 DMA
         dma50 = safe_num(df['close'].tail(50).mean() if len(df) >= 50 else df['close'].mean(), curr_close * 0.96, 2)
@@ -221,7 +228,6 @@ def enrich_momentum_stock(stock: dict) -> dict:
         curr_roc20 = safe_num(df["roc20"].iloc[-1] if "roc20" in df.columns else 5.0, 5.0, 2)
         curr_roc60 = safe_num(df["roc60"].iloc[-1] if "roc60" in df.columns else 15.0, 15.0, 2)
         curr_52w_gap = safe_num(df["pct_from_52w_high"].iloc[-1] if "pct_from_52w_high" in df.columns else 0.0, 0.0, 1)
-        latest_date_str = str(df.index[-1].date()) if hasattr(df.index[-1], 'date') else str(df.index[-1])[:10]
         has_ohlcv = True
     else:
         # Fallback using live Screener.in numbers directly
@@ -358,7 +364,7 @@ def enrich_momentum_stock(stock: dict) -> dict:
         }
     }
 
-def run_momentum_screener(top_n: int = None, max_workers: int = 30, force_refresh: bool = False) -> dict:
+def run_momentum_screener(top_n: int = None, max_workers: int = 15, force_refresh: bool = False) -> dict:
     """
     Scans the exact user screen from screener.in (4103939) and returns the entire qualified list.
     Default sort order: RSI high to low.
@@ -369,7 +375,7 @@ def run_momentum_screener(top_n: int = None, max_workers: int = 30, force_refres
     if not force_refresh and os.path.exists(CACHE_FILE):
         try:
             mtime = os.path.getmtime(CACHE_FILE)
-            if (time.time() - mtime) < 1800: # 30 min cache
+            if (time.time() - mtime) < 300: # 5 min cache
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
                     cached_data = json.load(f)
                     if cached_data.get("signals") and len(cached_data["signals"]) > 0:

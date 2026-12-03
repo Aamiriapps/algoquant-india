@@ -3,6 +3,7 @@ import json
 import time
 import os
 import sys
+import threading
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from requests.adapters import HTTPAdapter
@@ -383,6 +384,7 @@ _HTTP_SESSION.mount("http://", _HTTP_ADAPTER)
 CACHE_OHLCV_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "ohlcv")
 os.makedirs(CACHE_OHLCV_DIR, exist_ok=True)
 _OHLCV_MEM_CACHE = {}  # key -> (df, timestamp)
+_YF_SEMAPHORE = threading.Semaphore(14)  # Cap concurrent Yahoo HTTP calls to avoid 429 rate-limits
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -521,14 +523,16 @@ def fetch_stock_data(symbol: str, range_str: str = "1y", interval: str = "1d", f
             f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range={range_str}&interval={interval}",
             f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}?range={range_str}&interval={interval}"
         ]
+        saw_not_found = False
         for url in endpoints:
-            for attempt in range(2):
+            for attempt in range(3):
                 try:
                     headers = {
                         "User-Agent": USER_AGENTS[(abs(hash(clean)) + attempt) % len(USER_AGENTS)],
                         "Accept": "application/json"
                     }
-                    resp = _HTTP_SESSION.get(url, headers=headers, timeout=10)
+                    with _YF_SEMAPHORE:
+                        resp = _HTTP_SESSION.get(url, headers=headers, timeout=10)
                     if resp.status_code == 200:
                         data = resp.json()
                         if "chart" in data and "result" in data["chart"] and data["chart"]["result"]:
@@ -536,13 +540,23 @@ def fetch_stock_data(symbol: str, range_str: str = "1y", interval: str = "1d", f
                             if res_entry.get("timestamp") and len(res_entry.get("timestamp")) > 0:
                                 raw_payload = res_entry
                                 break
+                        saw_not_found = True
+                        break
+                    elif resp.status_code == 404:
+                        saw_not_found = True
+                        break
                     elif resp.status_code == 429:
-                        time.sleep(0.25)
+                        time.sleep(0.45 * (attempt + 1))
+                    else:
+                        time.sleep(0.2)
                 except Exception:
-                    time.sleep(0.15)
-            if raw_payload:
+                    time.sleep(0.2)
+            if raw_payload or saw_not_found:
                 break
         if raw_payload:
+            break
+        # Only try .BO if .NS actually returned 404/empty (not when .NS was rate-limited)
+        if not saw_not_found:
             break
             
     # Tier 3: Process Network Success & Update Persistent Disk Cache
@@ -586,13 +600,13 @@ def fetch_stock_data(symbol: str, range_str: str = "1y", interval: str = "1d", f
             return df.copy()
 
     # Tier 4: Fallback to Persistent Disk Cache (ensures data ALWAYS loads even during network hiccup / rate limit)
+    # Note: Do NOT cache stale disk fallback into _OHLCV_MEM_CACHE as fresh, so the next request retries live network!
     if os.path.exists(disk_path):
         try:
             with open(disk_path, "r", encoding="utf-8") as f:
                 disk_dict = json.load(f)
             df = _build_dataframe_from_dict(disk_dict, range_str, interval)
             if not df.empty:
-                _OHLCV_MEM_CACHE[cache_key] = (df, now_ts)
                 return df.copy()
         except Exception:
             pass
@@ -1088,7 +1102,7 @@ def analyze_intraday_stock(item: dict, bars_lookback: int = 25, interval: str = 
         
     return detected_signals
 
-def run_full_scan(mode: str = "daily", days_lookback: int = 14, bars_lookback: int = 25, interval: str = "15m", max_workers: int = 35, buy_only: bool = True) -> dict:
+def run_full_scan(mode: str = "daily", days_lookback: int = 14, bars_lookback: int = 25, interval: str = "15m", max_workers: int = 15, buy_only: bool = True) -> dict:
     """
     Executes parallel scanning over the Dynamic Active NSE Universe.
     mode='daily': Daily 50 EMA + Supertrend (10, 3) Long Swing Focus

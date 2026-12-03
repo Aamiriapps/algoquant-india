@@ -326,7 +326,7 @@ def analyze_rsi_stock(item: dict) -> dict:
     except Exception as e:
         return None
 
-def run_rsi_screener(max_workers: int = 25, force_refresh: bool = False) -> dict:
+def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict:
     """
     Scans the institutional universe for the RSI 60-60-50 Three-Tiered Framework.
     Returns qualified stocks sorted by proximity to the 50 Daily RSI bounce zone.
@@ -336,7 +336,7 @@ def run_rsi_screener(max_workers: int = 25, force_refresh: bool = False) -> dict
     if not force_refresh and os.path.exists(CACHE_FILE):
         try:
             mtime = os.path.getmtime(CACHE_FILE)
-            if (time.time() - mtime) < 1800: # 30 min cache
+            if (time.time() - mtime) < 300: # 5 min cache
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
                     cached_data = json.load(f)
                     if cached_data.get("signals") and len(cached_data["signals"]) > 0:

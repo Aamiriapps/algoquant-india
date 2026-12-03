@@ -5,7 +5,7 @@
 
 // Application State
 const state = {
-    mode: 'daily',           // 'daily' | 'intraday'
+    mode: 'daily',           // 'daily' | 'intraday' | 'momentum' | 'rsi' | 'portfolio'
     signals: [],
     summary: {},
     activeTab: 'core',       // 'core' | 'enhanced'
@@ -13,7 +13,9 @@ const state = {
     sortBy: 'rsi_desc',      // User-selected sort: 'rsi_desc' | 'rsi_asc' | 'roce_desc' | 'np_growth_desc' | 'sales_growth_desc' | 'price_desc' | 'price_asc' | 'default'
     searchQuery: '',
     currentChartData: null,
-    isLoading: false
+    isLoading: false,
+    scanPollTimer: null,
+    activeScanReqId: 0
 };
 
 // DOM Elements
@@ -282,6 +284,10 @@ function initEventListeners() {
 // Switch between Daily Swing, Momentum Screener, Intraday Momentum, and Pro Swing Portfolio modes
 function setMode(newMode) {
     state.mode = newMode;
+    if (state.scanPollTimer) {
+        clearTimeout(state.scanPollTimer);
+        state.scanPollTimer = null;
+    }
 
     if (newMode === 'portfolio') {
         el.btnModeDaily.classList.remove('active');
@@ -388,6 +394,15 @@ function setMode(newMode) {
 
 // Fetch Screener Data from API
 async function fetchScanData(forceRefresh = false) {
+    if (state.mode === 'portfolio') return;
+    if (state.scanPollTimer) {
+        clearTimeout(state.scanPollTimer);
+        state.scanPollTimer = null;
+    }
+    const reqMode = state.mode;
+    const reqId = ++state.activeScanReqId;
+    let keepUpdatingLabel = false;
+
     state.isLoading = true;
     el.loadingSpinner.classList.remove('hidden');
     if (!state.signals || state.signals.length === 0) {
@@ -400,10 +415,13 @@ async function fetchScanData(forceRefresh = false) {
     try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 20000);
-        const url = `/api/scan?mode=${state.mode}&refresh=${forceRefresh}`;
+        const url = `/api/scan?mode=${reqMode}&refresh=${forceRefresh}`;
         const resp = await fetch(url, { signal: controller.signal });
         clearTimeout(timeoutId);
         const data = await resp.json();
+
+        // Ignore response if user switched mode while request was in flight
+        if (state.mode !== reqMode || reqId !== state.activeScanReqId) return;
 
         state.signals = data.signals || [];
         state.summary = data.summary || {};
@@ -414,14 +432,20 @@ async function fetchScanData(forceRefresh = false) {
         el.kpiActionableCount.textContent = (state.summary.actionable_buys || 0) + (state.summary.actionable_sells || 0);
         el.kpiUnsuitableCount.textContent = state.summary.not_suitable || '0';
         el.kpiProCount.textContent = state.summary.pro_enhanced_picks || '0';
+        if (data.timestamp && el.kpiTriggersSub) {
+            el.kpiTriggersSub.textContent = `Updated: ${data.timestamp}`;
+        }
 
         renderSignals();
 
         // If background worker is currently updating, show indicator and auto re-check
         if (data.is_updating) {
-            el.btnRefresh.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-cyan"></i> Updating in background...';
-            setTimeout(() => {
-                fetchScanData(false);
+            keepUpdatingLabel = true;
+            el.btnRefresh.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-cyan"></i> Updating live prices...';
+            state.scanPollTimer = setTimeout(() => {
+                if (state.mode === reqMode) {
+                    fetchScanData(false);
+                }
             }, 6000);
         }
     } catch (err) {
@@ -435,7 +459,9 @@ async function fetchScanData(forceRefresh = false) {
         state.isLoading = false;
         el.loadingSpinner.classList.add('hidden');
         el.btnRefresh.disabled = false;
-        el.btnRefresh.innerHTML = '<i class="fa-solid fa-rotate"></i> Refresh Scan';
+        if (!keepUpdatingLabel) {
+            el.btnRefresh.innerHTML = '<i class="fa-solid fa-rotate"></i> Refresh Scan';
+        }
     }
 }
 
