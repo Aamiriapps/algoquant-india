@@ -211,12 +211,15 @@
                         <i class="fa-solid fa-arrow-down-wide-short text-cyan"></i> Sort:
                     </label>
                     <select id="select-sort" class="form-control" style="background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 8px; padding: 0.38rem 0.65rem; font-size: 0.8rem; font-weight: 600; cursor: pointer;">
-                        <option value="rs_desc">RS Rating: High to Low</option>
-                        <option value="rsi_near_50">Daily RSI: Near 50 (Best Retest Entry)</option>
-                        <option value="rsi_desc">RSI: High to Low (Default)</option>
+                        <option value="rs_desc">RS Rating: High to Low (Best RS)</option>
+                        <option value="rs_asc">RS Rating: Low to High</option>
+                        <option value="rs_comp_desc">RS Composite Score: High to Low</option>
+                        <option value="rs_comp_asc">RS Composite Score: Low to High</option>
+                        <option value="roc60_desc">3M Relative Strength: High to Low</option>
+                        <option value="roc20_desc">1M Momentum (ROC20): High to Low</option>
+                        <option value="rsi_desc">RSI: High to Low</option>
                         <option value="rsi_asc">RSI: Low to High</option>
-                        <option value="rsi_weekly_desc">Weekly RSI: High to Low</option>
-                        <option value="rsi_monthly_desc">Monthly RSI: High to Low</option>
+                        <option value="rsi_near_50">Daily RSI: Near 50</option>
                         <option value="roce_desc">ROCE %: High to Low</option>
                         <option value="np_growth_desc">Net Profit Growth: High to Low</option>
                         <option value="sales_growth_desc">Sales Growth: High to Low</option>
@@ -1042,6 +1045,6 @@
         </div>
     </footer>
 
-    <script src="app.js?v=4.3"></script>
+    <script src="app.js?v=4.4"></script>
 </body>
 </html>

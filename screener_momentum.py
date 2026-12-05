@@ -407,8 +407,15 @@ def run_momentum_screener(top_n: int = None, max_workers: int = 15, force_refres
             if r:
                 qualified.append(r)
                 
-    # 3. Default sort order is based on RSI high to low
-    qualified.sort(key=lambda x: float(x.get("rsi14", 0.0)), reverse=True)
+    # 3. Enrich RS Rating, vs Nifty Alpha, and Verified Industries
+    try:
+        from screener_rsi import enrich_rs_metrics_and_industries
+        qualified, _, _ = enrich_rs_metrics_and_industries(qualified)
+    except Exception:
+        pass
+
+    # 4. Default sort order is based on RS Rating & RSI high to low
+    qualified.sort(key=lambda x: (float(x.get("rs_rating", 0.0)), float(x.get("rsi14", 0.0))), reverse=True)
 
     # Show entire list (uncapped unless explicit positive top_n requested)
     output_signals = qualified[:top_n] if (top_n is not None and top_n > 0) else qualified

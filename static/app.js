@@ -536,6 +536,16 @@ function renderSignals() {
     // User Sort Order Application
     if (state.sortBy === 'rs_desc') {
         filtered.sort((a, b) => (parseFloat(b.rs_rating) || 0) - (parseFloat(a.rs_rating) || 0) || (parseFloat(b.rs_composite) || 0) - (parseFloat(a.rs_composite) || 0));
+    } else if (state.sortBy === 'rs_asc') {
+        filtered.sort((a, b) => (parseFloat(a.rs_rating) || 0) - (parseFloat(b.rs_rating) || 0) || (parseFloat(a.rs_composite) || 0) - (parseFloat(b.rs_composite) || 0));
+    } else if (state.sortBy === 'rs_comp_desc') {
+        filtered.sort((a, b) => (parseFloat(b.rs_composite !== undefined ? b.rs_composite : b.roc60) || -999) - (parseFloat(a.rs_composite !== undefined ? a.rs_composite : a.roc60) || -999));
+    } else if (state.sortBy === 'rs_comp_asc') {
+        filtered.sort((a, b) => (parseFloat(a.rs_composite !== undefined ? a.rs_composite : a.roc60) || 0) - (parseFloat(b.rs_composite !== undefined ? b.rs_composite : b.roc60) || 0));
+    } else if (state.sortBy === 'roc60_desc') {
+        filtered.sort((a, b) => (parseFloat(b.roc60 !== undefined ? b.roc60 : b.roc20) || -999) - (parseFloat(a.roc60 !== undefined ? a.roc60 : a.roc20) || -999));
+    } else if (state.sortBy === 'roc20_desc') {
+        filtered.sort((a, b) => (parseFloat(b.roc20) || -999) - (parseFloat(a.roc20) || -999));
     } else if (state.sortBy === 'rsi_near_50') {
         filtered.sort((a, b) => {
             const rsiA = parseFloat(a.daily_rsi !== undefined ? a.daily_rsi : a.rsi14) || 50;
@@ -962,6 +972,10 @@ function createSignalCard(s) {
                 <span>Timeframe: <strong>${s.timeframe || 'Daily'}</strong></span>
                 <span>&bull;</span>
                 <span>RSI: <strong>${s.rsi14 !== undefined ? s.rsi14 : (s.daily_rsi || '--')}</strong></span>
+                ${s.rs_rating !== undefined ? `<span>&bull;</span><span>RS Rating: <strong class="text-green">${s.rs_rating}</strong></span>` : ''}
+                ${s.rs_composite !== undefined ? `<span>&bull;</span><span>RS Score: <strong class="text-cyan">${s.rs_composite > 0 ? '+' : ''}${s.rs_composite}</strong></span>` : ''}
+                ${s.roc60 !== undefined ? `<span>&bull;</span><span>3M: <strong class="${s.roc60 >= 0 ? 'text-green' : 'text-red'}">${s.roc60 > 0 ? '+' : ''}${s.roc60}%</strong></span>` : ''}
+                ${s.rs_vs_nifty_3m !== undefined ? `<span>&bull;</span><span>vs Nifty: <strong class="${s.rs_vs_nifty_3m >= 0 ? 'text-cyan' : 'text-red'}">${s.rs_vs_nifty_3m > 0 ? '+' : ''}${s.rs_vs_nifty_3m}%</strong></span>` : ''}
                 <span>&bull;</span>
                 <span>Vol Ratio: <strong>${s.volume_ratio !== undefined ? s.volume_ratio : 1.0}x</strong></span>
                 ${s.adx14 ? `<span>&bull;</span><span>ADX: <strong>${s.adx14}</strong></span>` : ''}
