@@ -328,87 +328,74 @@ def analyze_rsi_stock(item: dict) -> dict:
 
 def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict:
     """
-    Scans the institutional universe for the RSI 60-60-50 Three-Tiered Framework.
-    Returns qualified stocks sorted by proximity to the 50 Daily RSI bounce zone.
+    Relative Strength (> 80) + Fundamental Growth Screener powered by Screener.in (4103939).
+    Query:
+    Market Capitalization > 500 AND Current price > 10 AND Current price > DMA 200 AND
+    DMA 50 > DMA 200 AND Relative Strength >80 AND Net profit > 100 AND
+    Net profit > Net Profit preceding year AND Sales > Sales preceding year AND
+    Return on capital employed > 15 AND Debt to equity < 1 AND Volume > 10000
     """
     t_start = time.time()
-    
+
     if not force_refresh and os.path.exists(CACHE_FILE):
         try:
             mtime = os.path.getmtime(CACHE_FILE)
             if (time.time() - mtime) < 300: # 5 min cache
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
                     cached_data = json.load(f)
-                    if cached_data.get("signals") and len(cached_data["signals"]) > 0:
-                        # Refresh flagged status on cached items
-                        flagged = load_flagged_trades()
-                        for s in cached_data["signals"]:
-                            s["is_flagged"] = (s["symbol"] in flagged)
-                            s["flagged_trade"] = flagged.get(s["symbol"])
+                    if cached_data.get("signals") and len(cached_data["signals"]) > 0 and cached_data.get("strategy") == "Relative Strength > 80":
                         return cached_data
         except Exception:
             pass
 
-    universe = LIQUID_UNIVERSE
-    qualified = []
-    
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        results = executor.map(analyze_rsi_stock, universe)
-        for r in results:
-            if r:
-                qualified.append(r)
-                
-    # Sort order:
-    # 1. Actionable 50-retest bounces first (closest to 50 RSI with positive slope)
-    # 2. Then by Monthly & Weekly momentum strength
-    def sort_key(x):
-        d_rsi = x.get("daily_rsi", 50.0)
-        # Distance from ideal 50 bounce level (50 to 54)
-        dist_from_52 = abs(d_rsi - 52.0)
-        is_act = 1 if x.get("is_actionable") else 0
-        return (-is_act, dist_from_52, -x.get("weekly_rsi", 0.0))
+    from screener_momentum import fetch_screener_in_screen, enrich_momentum_stock, USER_SCREEN_URL
 
-    qualified.sort(key=sort_key)
-    
+    raw_stocks = fetch_screener_in_screen("4103939")
+    qualified = []
+    if raw_stocks:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            for r in executor.map(enrich_momentum_stock, raw_stocks):
+                if r:
+                    r["suitability"] = "ACTIONABLE - RELATIVE STRENGTH > 80"
+                    r["confidence_label"] = "RS > 80 LEADER" if r.get("confidence_score", 0) >= 6 else "RS > 80 + GROWTH"
+                    qualified.append(r)
+
+    qualified.sort(key=lambda x: float(x.get("rsi14", 0.0)), reverse=True)
     t_elapsed = round(time.time() - t_start, 2)
-    
-    actionable_count = sum(1 for s in qualified if s.get("is_actionable"))
-    flagged_count = sum(1 for s in qualified if s.get("is_flagged"))
 
     result = {
         "status": "success",
         "mode": "rsi",
-        "framework": "Three-Tiered Multi-Timeframe RSI (60-60-50)",
-        "psychology": "80% of trading is psychology and 20% is strategy; keeping it simple helps traders remain disciplined and avoid emotional decision-making.",
-        "rules": {
-            "monthly": "Monthly RSI >= 60 (Primary Secular Trend Filter)",
-            "weekly": "Weekly RSI >= 60 (Intermediate Momentum Confirmation)",
-            "daily_entry": "Daily RSI retesting ~50 level (48-56 range) with bullish bounce",
-            "exit_rule": "Exit when Daily RSI breaks below 50 for the first time",
-            "trailing_stop": "Dynamic trailing stop below recent swing low / structure"
-        },
+        "strategy": "Relative Strength > 80",
+        "source_url": USER_SCREEN_URL,
+        "query": (
+            "Market Capitalization > 500 AND Current price > 10 AND "
+            "Current price > DMA 200 AND DMA 50 > DMA 200 AND "
+            "Relative Strength >80 AND Net profit > 100 AND "
+            "Net profit > Net Profit preceding year AND Sales > Sales preceding year AND "
+            "Return on capital employed > 15 AND Debt to equity < 1 AND Volume > 10000"
+        ),
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "scan_duration_sec": t_elapsed,
-        "total_scanned_stocks": len(universe),
+        "total_scanned_stocks": len(raw_stocks),
         "total_triggers_found": len(qualified),
         "signals": qualified,
         "summary": {
             "total_candidates_passed_all": len(qualified),
-            "actionable_buys": actionable_count,
+            "actionable_buys": len(qualified),
             "actionable_sells": 0,
-            "not_suitable": len(qualified) - actionable_count,
-            "flagged_trades_count": flagged_count,
-            "pro_enhanced_picks": sum(1 for s in qualified if s.get("confidence_score", 0) >= 4)
+            "not_suitable": 0,
+            "pro_enhanced_picks": sum(1 for s in qualified if s.get("confidence_score", 0) >= 6)
         }
     }
-    
+
     clean_result = sanitize_payload(result)
     try:
         with open(CACHE_FILE, "w", encoding="utf-8") as f:
             json.dump(clean_result, f, indent=2)
     except Exception as e:
-        print(f"Error saving RSI scan cache: {e}")
-        
+        print(f"Error saving Relative Strength scan cache: {e}")
+
     return clean_result
 
 if __name__ == "__main__":

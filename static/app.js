@@ -191,7 +191,7 @@ function initEventListeners() {
     const btnRefreshUniv = document.getElementById('btn-refresh-universe');
     if (btnRefreshUniv) {
         btnRefreshUniv.addEventListener('click', async () => {
-            if (state.mode === 'momentum') {
+            if (state.mode === 'momentum' || state.mode === 'rsi') {
                 fetchScanData(true);
                 return;
             }
@@ -333,10 +333,10 @@ function setMode(newMode) {
 
         el.headerStrategySubtitle.textContent = 'Screener.in Momentum & Growth Strategy (All Qualified Stocks)';
         el.bannerModeVal.textContent = 'Fundamental + Technical Momentum (Full List)';
-        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Mcap > ₹500 Cr | Price > 200 DMA | 50 DMA > 200 DMA | RSI 60-100 | NP & Sales YoY Growth | ROCE > 15% | D/E < 1';
+        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Mcap > ₹500 Cr | Price > 200 DMA | 50 DMA > 200 DMA | Relative Strength > 80 | NP > ₹100 Cr & YoY Growth | Sales YoY Growth | ROCE > 15% | D/E < 1 | Vol > 10,000';
         el.tabCoreLabel.textContent = 'Screener.in Momentum Rules (Full List)';
         el.signalsHeading.textContent = 'All Qualified Momentum & Fundamental Growth Leaders';
-        el.signalsDesc.innerHTML = 'Showing all 59 qualified stocks directly from your saved Screener: <a href="https://www.screener.in/screens/4103939/momentum-stocks-by-mohammed-s-ali/" target="_blank" style="color: var(--accent-gold); font-weight: 600; text-decoration: underline;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Momentum Stocks by Mohammed S Ali (Screener.in)</a>';
+        el.signalsDesc.innerHTML = 'Showing all qualified stocks directly from your saved Screener: <a href="https://www.screener.in/screens/4103939/momentum-stocks-by-mohammed-s-ali/" target="_blank" style="color: var(--accent-gold); font-weight: 600; text-decoration: underline;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Momentum Stocks by Mohammed S Ali (Screener.in)</a>';
         el.loadingText.textContent = 'Scanning Screener.in Momentum Stocks (Full List)...';
         el.kpiTriggersLabel.textContent = 'Momentum Stocks';
         el.kpiTriggersSub.textContent = 'Qualified leaders found';
@@ -353,22 +353,22 @@ function setMode(newMode) {
         if (el.btnModeRsi) el.btnModeRsi.classList.add('active');
         el.btnModeIntraday.classList.remove('active');
 
-        el.headerStrategySubtitle.textContent = 'RSI 60-60-50 Multi-Timeframe Pullback & Trailing Strategy';
-        el.bannerModeVal.textContent = 'RSI Three-Tiered Framework (Monthly ≥60, Weekly ≥60, Daily ~50 Retest)';
-        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Monthly RSI ≥ 60 | Weekly RSI ≥ 60 | Daily RSI ~50 Pullback Bounce | Exit strictly on Daily RSI < 50';
-        el.tabCoreLabel.textContent = 'RSI Multi-Timeframe Framework (Monthly/Weekly/Daily)';
-        el.signalsHeading.textContent = 'RSI 60-60-50 Multi-TF Qualified Setups (Nifty 500 Universe)';
-        el.signalsDesc.innerHTML = '<strong style="color:var(--accent-gold);">Psychology First:</strong> <em>"80% of trading is psychology and 20% is strategy; keeping it simple helps traders remain disciplined and avoid emotional decision-making."</em> &bull; Trailing SL with Exit strictly when Daily RSI breaks below 50.';
-        el.loadingText.textContent = 'Scanning Nifty 500 Multi-TF (Monthly, Weekly, Daily RSI)...';
-        el.kpiTriggersLabel.textContent = 'RSI Setups';
-        el.kpiTriggersSub.textContent = '60-60-50 Setups Found';
+        el.headerStrategySubtitle.textContent = 'Relative Strength (> 80) & Fundamental Growth Screener (Screener.in)';
+        el.bannerModeVal.textContent = 'Relative Strength (> 80) + Fundamental Growth (Full List)';
+        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Mcap > ₹500 Cr | Price > 10 | Price > 200 DMA | 50 DMA > 200 DMA | Relative Strength > 80 | NP > ₹100 Cr & YoY Growth | Sales YoY Growth | ROCE > 15% | D/E < 1 | Vol > 10,000';
+        el.tabCoreLabel.textContent = 'Screener.in Relative Strength > 80 Rules (Full List)';
+        el.signalsHeading.textContent = 'Relative Strength (> 80) & Growth Leaders';
+        el.signalsDesc.innerHTML = 'Showing all qualified Relative Strength (&gt; 80) stocks from your Screener: <a href="https://www.screener.in/screens/4103939/momentum-stocks-by-mohammed-s-ali/" target="_blank" style="color: var(--accent-gold); font-weight: 600; text-decoration: underline;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Momentum Stocks by Mohammed S Ali (Screener.in)</a>';
+        el.loadingText.textContent = 'Scanning Screener.in Relative Strength (> 80) Leaders...';
+        el.kpiTriggersLabel.textContent = 'RS > 80 Leaders';
+        el.kpiTriggersSub.textContent = 'Relative Strength stocks found';
         el.calcRiskPct.value = '1.0';
         if (el.selectSort) {
-            state.sortBy = 'rsi_near_50';
-            el.selectSort.value = 'rsi_near_50';
+            state.sortBy = 'rsi_desc';
+            el.selectSort.value = 'rsi_desc';
         }
         const univText = document.getElementById('btn-universe-text');
-        if (univText) univText.textContent = 'Refresh RSI Scan';
+        if (univText) univText.textContent = 'Refresh Screener.in';
     } else {
         const univText = document.getElementById('btn-universe-text');
         if (univText) univText.textContent = 'Auto-Refresh Momentum Universe';
@@ -578,7 +578,7 @@ function createSignalCard(s) {
     } else if (state.mode === 'momentum') {
         ageBadge = '<span class="badge badge-success"><span class="pulse-dot"></span> MOMENTUM LEADER</span>';
     } else if (state.mode === 'rsi') {
-        ageBadge = '<span class="badge badge-success"><span class="pulse-dot"></span> RSI 60-60-50</span>';
+        ageBadge = '<span class="badge badge-success"><span class="pulse-dot"></span> RS > 80 LEADER</span>';
     } else {
         // Intraday (Bars / Minutes)
         if ((s.bars_ago || 0) <= 1) {
@@ -671,48 +671,6 @@ function createSignalCard(s) {
             </div>` : ''}
         </div>
 
-        ${state.mode === 'rsi' ? `
-        <!-- RSI Three-Tiered Framework Strip -->
-        <div class="metrics-strip" style="background: rgba(6, 182, 212, 0.08); border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 8px; margin-top: 0.5rem; margin-bottom: 0.5rem; padding: 0.6rem 0.8rem;">
-            <div class="m-item">
-                <span class="m-label" style="color: var(--accent-cyan);"><i class="fa-solid fa-calendar-days"></i> Monthly RSI (≥60)</span>
-                <span class="m-val text-green" style="font-weight:700;">${(s.monthly_rsi || 0).toFixed(1)} <small style="color:#4ade80;">✓ Strong Uptrend</small></span>
-            </div>
-            <div class="m-item">
-                <span class="m-label" style="color: var(--accent-cyan);"><i class="fa-solid fa-calendar-week"></i> Weekly RSI (≥60)</span>
-                <span class="m-val text-green" style="font-weight:700;">${(s.weekly_rsi || 0).toFixed(1)} <small style="color:#4ade80;">✓ Trend Confirmed</small></span>
-            </div>
-            <div class="m-item">
-                <span class="m-label" style="color: var(--accent-gold);"><i class="fa-solid fa-crosshairs"></i> Daily RSI (~50 Retest)</span>
-                <span class="m-val" style="color: #fbbf24; font-weight:700;">${(s.daily_rsi || s.rsi14 || 0).toFixed(1)} <small style="color:#fde047;">${s.is_retest_50 ? '★ ~50 Bounce Setup' : 'Pullback'}</small></span>
-            </div>
-            <div class="m-item">
-                <span class="m-label" style="color: var(--bullish-green);"><i class="fa-solid fa-route"></i> Target Method</span>
-                <span class="m-val text-green" style="font-weight:700;">No Fixed Target <small style="color:var(--text-secondary);">(Ride Trade)</small></span>
-            </div>
-            <div class="m-item">
-                <span class="m-label" style="color: var(--bearish-red);"><i class="fa-solid fa-shield-halved"></i> Trailing SL Level</span>
-                <span class="m-val text-red" style="font-weight:700;">₹${(s.trailing_sl || s.stop_loss || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                <div style="font-size:0.7rem; color:var(--text-secondary); margin-top:2px;">Exit strictly if Daily RSI &lt; 50</div>
-            </div>
-        </div>
-
-        <!-- RSI Live Trailing Alert Banner & Flagging -->
-        <div style="background: ${s.is_flagged ? (s.exit_alert ? 'rgba(239, 68, 68, 0.15)' : 'rgba(34, 197, 94, 0.12)') : 'rgba(15, 23, 42, 0.6)'}; border: 1px solid ${s.is_flagged ? (s.exit_alert ? '#ef4444' : '#22c55e') : 'var(--border-color)'}; border-radius: 8px; padding: 0.5rem 0.8rem; margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
-            <div style="display: flex; align-items: center; gap: 0.6rem;">
-                <span class="badge ${s.is_flagged ? (s.exit_alert ? 'badge-danger' : 'badge-success') : 'badge-neutral'}" style="font-size:0.75rem;">
-                    <i class="fa-solid ${s.is_flagged ? 'fa-flag' : 'fa-flag-checkered'}"></i> ${s.is_flagged ? (s.exit_alert ? 'EXIT SIGNAL TRIGGERED' : 'TRADE FLAGGED & MONITORED') : 'UNFLAGGED'}
-                </span>
-                <span style="font-size: 0.8rem; color: ${s.exit_alert ? '#fca5a5' : 'var(--text-primary)'}; font-weight: 500;">
-                    ${s.exit_alert ? `🚨 <strong>Daily RSI broke below 50 (${(s.daily_rsi || 0).toFixed(1)})!</strong> System Exit Rule triggered.` : `Trailing SL: ₹${(s.trailing_sl || s.stop_loss || 0).toFixed(2)} &bull; Status: Daily RSI is ${(s.daily_rsi || 0).toFixed(1)} (Above 50 - Hold & Ride)`}
-                </span>
-            </div>
-            <button class="btn btn-sm ${s.is_flagged ? 'btn-danger' : 'btn-secondary'} btn-toggle-rsi-flag" data-symbol="${s.symbol}" data-price="${s.current_price}" style="font-size: 0.75rem; padding: 0.25rem 0.6rem;">
-                <i class="fa-solid fa-flag"></i> ${s.is_flagged ? 'Unflag Trade' : 'Flag This Trade'}
-            </button>
-        </div>
-        ` : ''}
-
         ${s.fundamentals ? `
         <div class="metrics-strip" style="background: rgba(255, 215, 0, 0.05); border: 1px solid rgba(255, 215, 0, 0.2); border-radius: 8px; margin-top: 0.5rem; margin-bottom: 0.75rem;">
             <div class="m-item">
@@ -724,14 +682,14 @@ function createSignalCard(s) {
                 <span class="m-val text-green">${s.fundamentals.roce}%</span>
             </div>
             <div class="m-item">
-                <span class="m-label" style="color: var(--accent-gold);"><i class="fa-solid fa-sack-dollar"></i> ${state.mode === 'momentum' ? 'Latest Qtr NP' : 'Net Profit (YoY)'}</span>
+                <span class="m-label" style="color: var(--accent-gold);"><i class="fa-solid fa-sack-dollar"></i> ${(state.mode === 'momentum' || state.mode === 'rsi') ? 'Latest Qtr NP' : 'Net Profit (YoY)'}</span>
                 <span class="m-val ${(s.fundamentals.np_growth_pct || 0) >= 0 ? 'text-green' : 'text-red'}">₹${(s.fundamentals.np || 0).toLocaleString('en-IN')} Cr (${(s.fundamentals.np_growth_pct || 0) > 0 ? '+' : ''}${s.fundamentals.np_growth_pct || 0}%)</span>
-                ${state.mode === 'momentum' ? '<div style="font-size:0.7rem; color:var(--text-secondary); margin-top:2px;">Annual NP &gt; ₹100 Cr &bull; YoY Growth Passed</div>' : ''}
+                ${(state.mode === 'momentum' || state.mode === 'rsi') ? '<div style="font-size:0.7rem; color:var(--text-secondary); margin-top:2px;">Annual NP &gt; ₹100 Cr &bull; YoY Growth Passed</div>' : ''}
             </div>
             <div class="m-item">
-                <span class="m-label" style="color: var(--accent-gold);"><i class="fa-solid fa-cart-shopping"></i> ${state.mode === 'momentum' ? 'Latest Qtr Sales' : 'Sales (YoY)'}</span>
+                <span class="m-label" style="color: var(--accent-gold);"><i class="fa-solid fa-cart-shopping"></i> ${(state.mode === 'momentum' || state.mode === 'rsi') ? 'Latest Qtr Sales' : 'Sales (YoY)'}</span>
                 <span class="m-val ${(s.fundamentals.sales_growth_pct || 0) >= 0 ? 'text-green' : 'text-red'}">₹${(s.fundamentals.sales || 0).toLocaleString('en-IN')} Cr (${(s.fundamentals.sales_growth_pct || 0) > 0 ? '+' : ''}${s.fundamentals.sales_growth_pct || 0}%)</span>
-                ${state.mode === 'momentum' ? '<div style="font-size:0.7rem; color:var(--text-secondary); margin-top:2px;">Annual Sales YoY Growth Passed</div>' : ''}
+                ${(state.mode === 'momentum' || state.mode === 'rsi') ? '<div style="font-size:0.7rem; color:var(--text-secondary); margin-top:2px;">Annual Sales YoY Growth Passed</div>' : ''}
             </div>
             <div class="m-item">
                 <span class="m-label" style="color: var(--accent-gold);"><i class="fa-solid fa-scale-balanced"></i> Debt to Equity</span>

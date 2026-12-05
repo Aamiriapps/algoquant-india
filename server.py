@@ -500,19 +500,24 @@ def api_calculate_position():
 def api_export_csv():
     """Exports current scan results to CSV."""
     mode = request.args.get("mode", "daily").lower()
-    if mode not in ["daily", "intraday"]:
+    if mode not in ["daily", "intraday", "momentum", "rsi"]:
         mode = "daily"
         
     global SCAN_CACHE
     if SCAN_CACHE[mode]["data"] is None:
-        SCAN_CACHE[mode]["data"] = run_full_scan(mode=mode)
+        if mode == "momentum" and run_momentum_screener:
+            SCAN_CACHE[mode]["data"] = run_momentum_screener(top_n=None, force_refresh=False)
+        elif mode == "rsi" and run_rsi_screener:
+            SCAN_CACHE[mode]["data"] = run_rsi_screener(force_refresh=False)
+        else:
+            SCAN_CACHE[mode]["data"] = run_full_scan(mode=mode)
         
     signals = SCAN_CACHE[mode]["data"].get("signals", [])
     output = io.StringIO()
     writer = csv.writer(output)
     
-    ema_label = "50 EMA (Daily)" if mode == "daily" else "200 EMA (Intraday)"
-    time_label = "Trigger Date" if mode == "daily" else "Trigger Bar Time"
+    ema_label = "200 EMA (Intraday)" if mode == "intraday" else "50 EMA (Daily)"
+    time_label = "Trigger Bar Time" if mode == "intraday" else "Trigger Date"
     
     writer.writerow([
         "Symbol", "Company Name", "Sector", "Strategy Mode", "Signal", "Age", time_label, 
@@ -522,11 +527,12 @@ def api_export_csv():
     
     for s in signals:
         writer.writerow([
-            s["symbol"], s["name"], s["sector"], mode.upper(), s["signal_type"], 
-            f"{s['days_ago']}d" if mode == "daily" else f"{s['bars_ago']} bars", s["trigger_date"],
-            s["trigger_price"], s["current_price"], s["pct_from_trigger"], s["main_ema"], s["supertrend"],
-            s["stop_loss"], s["risk_pct"], s["target1"], s["target2"], s["suitability"], 
-            s["reasons"][0] if s["reasons"] else "", s["action_plan"]
+            s.get("symbol", ""), s.get("name", ""), s.get("sector", ""), mode.upper(), s.get("signal_type", "BUY"), 
+            f"{s.get('bars_ago', 0)} bars" if mode == "intraday" else f"{s.get('days_ago', 0)}d",
+            s.get("trigger_date", ""), s.get("trigger_price", 0), s.get("current_price", 0), s.get("pct_from_trigger", 0),
+            s.get("main_ema", 0), s.get("supertrend", 0), s.get("stop_loss", 0), s.get("risk_pct", 0),
+            s.get("target1", 0), s.get("target2", 0), s.get("suitability", ""),
+            s["reasons"][0] if s.get("reasons") else "", s.get("action_plan", "")
         ])
         
     output.seek(0)

@@ -9,7 +9,7 @@ Query Criteria:
 - Current price > 10
 - Current price > DMA 200
 - DMA 50 > DMA 200
-- RSI > 60 AND RSI < 100
+- Relative Strength > 80
 - Net profit > 100 Cr
 - Net profit > Net Profit preceding year (YoY Profit Growth)
 - Sales > Sales preceding year (YoY Sales Growth)
@@ -284,7 +284,7 @@ def enrich_momentum_stock(stock: dict) -> dict:
     sales_var_str = f"+{sales_var:.1f}%" if (sales_var is not None and sales_var > 0) else f"{sales_var}%" if sales_var is not None else "Growing"
 
     reasons = [
-        f"RSI {curr_rsi:.1f} in high momentum zone (60-100)",
+        f"Relative Strength > 80 (Screener.in Ranked Leader) | Daily RSI: {curr_rsi:.1f}",
         f"Golden Cross / Above 200 DMA ₹{dma200:.1f} (+{pct_from_200dma:.1f}%) and 50 DMA ₹{dma50:.1f}",
         f"ROCE: {stock.get('roce', 0)}% | Qtr Net Profit: ₹{stock.get('np_qtr', 0):,} Cr ({profit_var_str} YoY)",
         f"Qtr Sales: ₹{stock.get('sales_qtr', 0):,} Cr ({sales_var_str} YoY) | Debt to Equity < 1.0"
@@ -411,7 +411,7 @@ def run_momentum_screener(top_n: int = None, max_workers: int = 15, force_refres
         "query": (
             "Market Capitalization > 500 AND Current price > 10 AND "
             "Current price > DMA 200 AND DMA 50 > DMA 200 AND "
-            "RSI > 60 AND RSI < 100 AND Net profit > 100 AND "
+            "Relative Strength >80 AND Net profit > 100 AND "
             "Net profit > Net Profit preceding year AND Sales > Sales preceding year AND "
             "Return on capital employed > 15 AND Debt to equity < 1 AND Volume > 10000"
         ),
