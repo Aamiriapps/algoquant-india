@@ -326,6 +326,144 @@ def analyze_rsi_stock(item: dict) -> dict:
     except Exception as e:
         return None
 
+def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict]:
+    """
+    1. Resolves verified Industry & Sub-Industry for every qualified RS > 80 stock.
+    2. Computes Composite RS Rating (81-99 percentile across the RS>80 pool) and alpha vs Nifty 50.
+    3. Aggregates Blooming Industries ranked by Bloom Score (RS Strength + Breadth) and picks the #1 Leader in each.
+    """
+    if not qualified:
+        return qualified, [], {}
+
+    # 1. Resolve verified industries cleanly
+    try:
+        from industry_mapper import resolve_industries
+        ind_map = resolve_industries([
+            {"symbol": s.get("symbol"), "screener_slug": s.get("screener_slug", s.get("symbol"))}
+            for s in qualified
+        ])
+    except Exception:
+        ind_map = {}
+
+    # 2. Fetch Nifty 50 3M/6M return benchmark once for exact RS vs Nifty alpha
+    nifty_roc60 = 0.0
+    try:
+        df_nifty = fetch_stock_data("^NSEI", range_str="1y", interval="1d")
+        if df_nifty is not None and len(df_nifty) >= 62 and "roc60" in df_nifty.columns:
+            nifty_roc60 = safe_num(df_nifty["roc60"].iloc[-1], 0.0, 2)
+    except Exception:
+        nifty_roc60 = 0.0
+
+    # 3. Assign Industry + RS vs Nifty + RS Rating (81-99)
+    n = len(qualified)
+    by_rs = sorted(range(n), key=lambda i: float(qualified[i].get("rs_composite", qualified[i].get("roc60", 0.0))))
+    for rank_idx, orig_idx in enumerate(by_rs):
+        s = qualified[orig_idx]
+        sym = s.get("symbol", "").upper()
+        ind_info = ind_map.get(sym, {})
+        industry_name = ind_info.get("industry") or "Other Equities"
+        sub_industry = ind_info.get("sub_industry") or industry_name
+        s["sector"] = industry_name
+        s["sub_industry"] = sub_industry
+
+        pct_rank = (rank_idx / max(1, n - 1)) if n > 1 else 1.0
+        s["rs_rating"] = int(round(81 + 18 * pct_rank))
+        s["rs_vs_nifty_3m"] = round(float(s.get("roc60", 0.0)) - nifty_roc60, 2)
+
+    # 4. Group by Industry and identify Blooming Industries + #1 Leader
+    groups = {}
+    for s in qualified:
+        ind = s.get("sector") or "Other Equities"
+        groups.setdefault(ind, []).append(s)
+
+    industry_leaders = []
+    for ind, items in groups.items():
+        # Rank stocks within industry prioritizing active momentum leaders (positive 1M & 3M, high Composite RS & RSI)
+        items_sorted = sorted(
+            items,
+            key=lambda x: (
+                1 if (float(x.get("roc20", 0.0)) > 0 and float(x.get("roc60", 0.0)) > 0) else 0,
+                float(x.get("rs_composite", 0.0)),
+                float(x.get("rsi14", 0.0)),
+                float((x.get("fundamentals") or {}).get("roce", 0.0)),
+            ),
+            reverse=True,
+        )
+        cnt = len(items_sorted)
+        avg_rs_rating = round(sum(x.get("rs_rating", 85) for x in items_sorted) / cnt, 1)
+        avg_rs_comp = round(sum(float(x.get("rs_composite", 0.0)) for x in items_sorted) / cnt, 1)
+        avg_rsi = round(sum(float(x.get("rsi14", 0.0)) for x in items_sorted) / cnt, 1)
+        avg_roc20 = round(sum(float(x.get("roc20", 0.0)) for x in items_sorted) / cnt, 1)
+        avg_roc60 = round(sum(float(x.get("roc60", 0.0)) for x in items_sorted) / cnt, 1)
+        avg_roce = round(sum(float((x.get("fundamentals") or {}).get("roce", 0.0)) for x in items_sorted) / cnt, 1)
+        total_mcap = round(sum(float((x.get("fundamentals") or {}).get("mcap", 0.0)) for x in items_sorted), 0)
+
+        # Bloom Score blends RS Strength + Active 1M/3M Momentum + Breadth (RS>80 stocks in industry)
+        bloom_score = round(
+            (avg_rs_rating * 0.45)
+            + (min(cnt, 25) * 1.4)
+            + (min(max(avg_roc60, 0.0), 80.0) * 0.25)
+            + (min(max(avg_roc20, 0.0), 50.0) * 0.30),
+            1,
+        )
+
+        leader_item = items_sorted[0]
+        mcap_leader_item = max(items_sorted, key=lambda x: float((x.get("fundamentals") or {}).get("mcap", 0.0)))
+
+        def _compact_stock(x):
+            fund = x.get("fundamentals") or {}
+            return {
+                "symbol": x.get("symbol"),
+                "name": x.get("name"),
+                "sub_industry": x.get("sub_industry", ind),
+                "current_price": x.get("current_price"),
+                "rs_rating": x.get("rs_rating", 85),
+                "rs_composite": x.get("rs_composite", 0.0),
+                "rs_vs_nifty_3m": x.get("rs_vs_nifty_3m", 0.0),
+                "rsi14": x.get("rsi14", 0.0),
+                "roc20": x.get("roc20", 0.0),
+                "roc60": x.get("roc60", 0.0),
+                "roce": fund.get("roce", 0.0),
+                "mcap": fund.get("mcap", 0.0),
+                "supertrend_direction": x.get("supertrend_direction", "Bullish (Green)"),
+            }
+
+        industry_leaders.append({
+            "industry": ind,
+            "stock_count": cnt,
+            "bloom_score": bloom_score,
+            "avg_rs_rating": avg_rs_rating,
+            "avg_rs_composite": avg_rs_comp,
+            "avg_rsi": avg_rsi,
+            "avg_roc20": avg_roc20,
+            "avg_roc60": avg_roc60,
+            "avg_roce": avg_roce,
+            "total_mcap": total_mcap,
+            "leader": _compact_stock(leader_item),
+            "mcap_leader": _compact_stock(mcap_leader_item) if mcap_leader_item.get("symbol") != leader_item.get("symbol") else None,
+            "stocks": [_compact_stock(x) for x in items_sorted],
+        })
+
+    industry_leaders.sort(key=lambda g: (g["bloom_score"], g["avg_rs_rating"], g["stock_count"]), reverse=True)
+    for rank, g in enumerate(industry_leaders, 1):
+        g["rank"] = rank
+
+    top_ind = industry_leaders[0] if industry_leaders else {}
+    top_summary = {
+        "industry": top_ind.get("industry", "--"),
+        "stock_count": top_ind.get("stock_count", 0),
+        "bloom_score": top_ind.get("bloom_score", 0.0),
+        "avg_rs_rating": top_ind.get("avg_rs_rating", 0.0),
+        "avg_roc60": top_ind.get("avg_roc60", 0.0),
+        "leader_symbol": (top_ind.get("leader") or {}).get("symbol", "--"),
+        "leader_name": (top_ind.get("leader") or {}).get("name", ""),
+        "leader_rs_rating": (top_ind.get("leader") or {}).get("rs_rating", 0),
+        "leader_roc60": (top_ind.get("leader") or {}).get("roc60", 0.0),
+    }
+
+    return qualified, industry_leaders, top_summary
+
+
 def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict:
     """
     Relative Strength (> 80) + Fundamental Growth Screener powered by Screener.in (4103939).
@@ -343,7 +481,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
             if (time.time() - mtime) < 300: # 5 min cache
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
                     cached_data = json.load(f)
-                    if cached_data.get("signals") and len(cached_data["signals"]) > 0 and cached_data.get("strategy") == "Relative Strength > 80":
+                    if cached_data.get("signals") and cached_data.get("industry_leaders") and cached_data.get("strategy") == "Relative Strength > 80":
                         return cached_data
         except Exception:
             pass
@@ -360,7 +498,8 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
                     r["confidence_label"] = "RS > 80 LEADER" if r.get("confidence_score", 0) >= 6 else "RS > 80 + GROWTH"
                     qualified.append(r)
 
-    qualified.sort(key=lambda x: float(x.get("rsi14", 0.0)), reverse=True)
+    qualified, industry_leaders, top_blooming = enrich_rs_metrics_and_industries(qualified)
+    qualified.sort(key=lambda x: (float(x.get("rs_rating", 81)), float(x.get("rs_composite", 0.0))), reverse=True)
     t_elapsed = round(time.time() - t_start, 2)
 
     result = {
@@ -379,12 +518,15 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
         "scan_duration_sec": t_elapsed,
         "total_scanned_stocks": len(raw_stocks),
         "total_triggers_found": len(qualified),
+        "industry_leaders": industry_leaders,
+        "top_blooming_industry": top_blooming,
         "signals": qualified,
         "summary": {
             "total_candidates_passed_all": len(qualified),
             "actionable_buys": len(qualified),
             "actionable_sells": 0,
             "not_suitable": 0,
+            "industries_blooming_count": len(industry_leaders),
             "pro_enhanced_picks": sum(1 for s in qualified if s.get("confidence_score", 0) >= 6)
         }
     }

@@ -124,6 +124,7 @@ def fetch_screener_in_screen(screen_id: str = "4103939", max_pages: int = 10) ->
                 stocks.append({
                     "sno": cols[0].rstrip('.'),
                     "symbol": sym,
+                    "screener_slug": sym,
                     "name": cleaned_name,
                     "cmp": to_f(cols[2]) or 0.0,
                     "pe": to_f(cols[3]),
@@ -227,6 +228,9 @@ def enrich_momentum_stock(stock: dict) -> dict:
         curr_macd_h = safe_num(df["macd_hist"].iloc[-1] if "macd_hist" in df.columns else 0.5, 0.5, 3)
         curr_roc20 = safe_num(df["roc20"].iloc[-1] if "roc20" in df.columns else 5.0, 5.0, 2)
         curr_roc60 = safe_num(df["roc60"].iloc[-1] if "roc60" in df.columns else 15.0, 15.0, 2)
+        curr_roc126 = safe_num(((curr_close / float(df["close"].iloc[-126])) - 1.0) * 100.0 if len(df) >= 126 else curr_roc60 * 1.4, curr_roc60 * 1.4, 2)
+        curr_roc250 = safe_num(((curr_close / float(df["close"].iloc[0])) - 1.0) * 100.0 if len(df) >= 200 else curr_roc126 * 1.5, curr_roc126 * 1.5, 2)
+        rs_composite = round(0.30 * curr_roc20 + 0.35 * curr_roc60 + 0.20 * curr_roc126 + 0.15 * curr_roc250, 2)
         curr_52w_gap = safe_num(df["pct_from_52w_high"].iloc[-1] if "pct_from_52w_high" in df.columns else 0.0, 0.0, 1)
         has_ohlcv = True
     else:
@@ -243,6 +247,9 @@ def enrich_momentum_stock(stock: dict) -> dict:
         curr_macd_h = 0.5
         curr_roc20 = 6.5
         curr_roc60 = 18.0
+        curr_roc126 = 28.0
+        curr_roc250 = 40.0
+        rs_composite = round(0.30 * curr_roc20 + 0.35 * curr_roc60 + 0.20 * curr_roc126 + 0.15 * curr_roc250, 2)
         curr_52w_gap = 5.0
         latest_date_str = datetime.now().strftime("%Y-%m-%d")
         has_ohlcv = False
@@ -298,6 +305,7 @@ def enrich_momentum_stock(stock: dict) -> dict:
 
     return {
         "symbol": sym,
+        "screener_slug": stock.get("screener_slug", sym),
         "name": name,
         "sector": "Momentum / Growth",
         "signal_type": "BUY",
@@ -319,6 +327,9 @@ def enrich_momentum_stock(stock: dict) -> dict:
         "macd_hist": round(curr_macd_h, 3),
         "roc20": round(curr_roc20, 2),
         "roc60": round(curr_roc60, 2),
+        "roc126": round(curr_roc126, 2),
+        "roc250": round(curr_roc250, 2),
+        "rs_composite": rs_composite,
         "pct_from_52w_high": round(curr_52w_gap, 1),
         "volume_ratio": round(vol_ratio, 2),
         "pct_from_trigger": pct_from_50dma,

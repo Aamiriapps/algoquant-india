@@ -13,7 +13,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4.1">
+    <link rel="stylesheet" href="style.css?v=4.2">
 </head>
 <body>
     <!-- Top Navigation Bar -->
@@ -179,11 +179,14 @@
         <!-- Strategy Tabs & Filters Bar -->
         <section class="controls-panel">
             <div class="strategy-tabs">
-                <button class="strategy-tab active" data-tab="core">
+                <button class="strategy-tab active" data-tab="core" id="tab-core-btn">
                     <i class="fa-solid fa-sliders"></i> <span id="tab-core-label">Core Setup (50 EMA + Supertrend 10,3)</span>
                 </button>
-                <button class="strategy-tab" data-tab="enhanced">
+                <button class="strategy-tab" data-tab="enhanced" id="tab-enhanced-btn">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> Enhanced Pro Algo (Volume Breakout + Alignment)
+                </button>
+                <button class="strategy-tab hidden" data-tab="industries" id="tab-industries-btn">
+                    <i class="fa-solid fa-fire-flame-curved" style="color: var(--accent-gold);"></i> <span>Blooming Industries &amp; Leaders</span>
                 </button>
             </div>
 
@@ -208,6 +211,7 @@
                         <i class="fa-solid fa-arrow-down-wide-short text-cyan"></i> Sort:
                     </label>
                     <select id="select-sort" class="form-control" style="background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 8px; padding: 0.38rem 0.65rem; font-size: 0.8rem; font-weight: 600; cursor: pointer;">
+                        <option value="rs_desc">RS Rating: High to Low</option>
                         <option value="rsi_near_50">Daily RSI: Near 50 (Best Retest Entry)</option>
                         <option value="rsi_desc">RSI: High to Low (Default)</option>
                         <option value="rsi_asc">RSI: Low to High</option>
@@ -1038,6 +1042,6 @@
         </div>
     </footer>
 
-    <script src="app.js?v=4.2"></script>
+    <script src="app.js?v=4.3"></script>
 </body>
 </html>

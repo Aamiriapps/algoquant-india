@@ -7,10 +7,13 @@
 const state = {
     mode: 'daily',           // 'daily' | 'intraday' | 'momentum' | 'rsi' | 'portfolio'
     signals: [],
+    industryLeaders: [],
+    topBloomingIndustry: null,
+    industrySortBy: 'bloom_score',
     summary: {},
-    activeTab: 'core',       // 'core' | 'enhanced'
+    activeTab: 'core',       // 'core' | 'enhanced' | 'industries'
     activeFilter: 'actionable', // Default: Only show genuine actionable stocks that qualify the entry filter
-    sortBy: 'rsi_desc',      // User-selected sort: 'rsi_desc' | 'rsi_asc' | 'roce_desc' | 'np_growth_desc' | 'sales_growth_desc' | 'price_desc' | 'price_asc' | 'default'
+    sortBy: 'rsi_desc',
     searchQuery: '',
     currentChartData: null,
     isLoading: false,
@@ -309,6 +312,24 @@ function setMode(newMode) {
     if (el.portfolioView) el.portfolioView.classList.add('hidden');
     if (el.screenerView) el.screenerView.classList.remove('hidden');
 
+    // Toggle sub-tabs depending on mode (Blooming Industries tab only inside Relative Strength)
+    const tabEnhancedBtn = document.getElementById('tab-enhanced-btn');
+    const tabIndustriesBtn = document.getElementById('tab-industries-btn');
+    if (newMode === 'rsi') {
+        if (tabEnhancedBtn) tabEnhancedBtn.classList.add('hidden');
+        if (tabIndustriesBtn) tabIndustriesBtn.classList.remove('hidden');
+    } else {
+        if (tabEnhancedBtn) tabEnhancedBtn.classList.remove('hidden');
+        if (tabIndustriesBtn) tabIndustriesBtn.classList.add('hidden');
+        if (state.activeTab === 'industries') {
+            state.activeTab = 'core';
+            el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
+        }
+    }
+    if (el.enhancedExplainer && state.activeTab !== 'enhanced') {
+        el.enhancedExplainer.classList.add('hidden');
+    }
+
     if (newMode === 'daily') {
         el.btnModeDaily.classList.add('active');
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
@@ -356,16 +377,16 @@ function setMode(newMode) {
         el.headerStrategySubtitle.textContent = 'Relative Strength (> 80) & Fundamental Growth Screener (Screener.in)';
         el.bannerModeVal.textContent = 'Relative Strength (> 80) + Fundamental Growth (Full List)';
         if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Mcap > ₹500 Cr | Price > 10 | Price > 200 DMA | 50 DMA > 200 DMA | Relative Strength > 80 | NP > ₹100 Cr & YoY Growth | Sales YoY Growth | ROCE > 15% | D/E < 1 | Vol > 10,000';
-        el.tabCoreLabel.textContent = 'Screener.in Relative Strength > 80 Rules (Full List)';
+        el.tabCoreLabel.textContent = 'All RS > 80 Stocks (Full List)';
         el.signalsHeading.textContent = 'Relative Strength (> 80) & Growth Leaders';
         el.signalsDesc.innerHTML = 'Showing all qualified Relative Strength (&gt; 80) stocks from your Screener: <a href="https://www.screener.in/screens/4103939/momentum-stocks-by-mohammed-s-ali/" target="_blank" style="color: var(--accent-gold); font-weight: 600; text-decoration: underline;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Momentum Stocks by Mohammed S Ali (Screener.in)</a>';
-        el.loadingText.textContent = 'Scanning Screener.in Relative Strength (> 80) Leaders...';
+        el.loadingText.textContent = 'Scanning Screener.in Relative Strength (> 80) & Industry Leaders...';
         el.kpiTriggersLabel.textContent = 'RS > 80 Leaders';
         el.kpiTriggersSub.textContent = 'Relative Strength stocks found';
         el.calcRiskPct.value = '1.0';
         if (el.selectSort) {
-            state.sortBy = 'rsi_desc';
-            el.selectSort.value = 'rsi_desc';
+            state.sortBy = 'rs_desc';
+            el.selectSort.value = 'rs_desc';
         }
         const univText = document.getElementById('btn-universe-text');
         if (univText) univText.textContent = 'Refresh Screener.in';
@@ -424,6 +445,8 @@ async function fetchScanData(forceRefresh = false) {
         if (state.mode !== reqMode || reqId !== state.activeScanReqId) return;
 
         state.signals = data.signals || [];
+        state.industryLeaders = data.industry_leaders || [];
+        state.topBloomingIndustry = data.top_blooming_industry || null;
         state.summary = data.summary || {};
 
         // Update KPIs
@@ -467,6 +490,10 @@ async function fetchScanData(forceRefresh = false) {
 
 // Render Signals List / Cards
 function renderSignals() {
+    if (state.mode === 'rsi' && state.activeTab === 'industries') {
+        renderBloomingIndustries();
+        return;
+    }
 
     let filtered = [...state.signals];
 
@@ -507,7 +534,9 @@ function renderSignals() {
     }
 
     // User Sort Order Application
-    if (state.sortBy === 'rsi_near_50') {
+    if (state.sortBy === 'rs_desc') {
+        filtered.sort((a, b) => (parseFloat(b.rs_rating) || 0) - (parseFloat(a.rs_rating) || 0) || (parseFloat(b.rs_composite) || 0) - (parseFloat(a.rs_composite) || 0));
+    } else if (state.sortBy === 'rsi_near_50') {
         filtered.sort((a, b) => {
             const rsiA = parseFloat(a.daily_rsi !== undefined ? a.daily_rsi : a.rsi14) || 50;
             const rsiB = parseFloat(b.daily_rsi !== undefined ? b.daily_rsi : b.rsi14) || 50;
@@ -547,6 +576,217 @@ function renderSignals() {
     });
 }
 
+// Render Blooming Industries & Leaders View inside Relative Strength tab
+function renderBloomingIndustries() {
+    let groups = [...(state.industryLeaders || [])];
+    el.signalsContainer.innerHTML = '';
+
+    if (groups.length === 0) {
+        el.emptyState.classList.remove('hidden');
+        return;
+    }
+    el.emptyState.classList.add('hidden');
+
+    // Apply Search Filter (matches Industry name OR any stock symbol/name inside it)
+    if (state.searchQuery) {
+        groups = groups.filter(g =>
+            (g.industry || '').toLowerCase().includes(state.searchQuery) ||
+            (g.stocks || []).some(st =>
+                (st.symbol || '').toLowerCase().includes(state.searchQuery) ||
+                (st.name || '').toLowerCase().includes(state.searchQuery)
+            )
+        );
+    }
+
+    // Apply Industry Sort Mode
+    if (state.industrySortBy === 'avg_rs') {
+        groups.sort((a, b) => b.avg_rs_rating - a.avg_rs_rating || b.avg_roc60 - a.avg_roc60);
+    } else if (state.industrySortBy === 'breadth') {
+        groups.sort((a, b) => b.stock_count - a.stock_count || b.avg_rs_rating - a.avg_rs_rating);
+    } else if (state.industrySortBy === 'roc60') {
+        groups.sort((a, b) => b.avg_roc60 - a.avg_roc60 || b.avg_rs_rating - a.avg_rs_rating);
+    } else {
+        groups.sort((a, b) => b.bloom_score - a.bloom_score || b.avg_rs_rating - a.avg_rs_rating);
+    }
+
+    const top = groups[0] || {};
+    const topLdr = top.leader || {};
+
+    let html = `
+        <!-- #1 Blooming Industry Hero Spotlight -->
+        <div class="rs-bloom-hero">
+            <div class="rs-bloom-hero-main">
+                <div class="rs-bloom-pill"><i class="fa-solid fa-fire-flame-curved"></i> #1 BLOOMING INDUSTRY RIGHT NOW</div>
+                <h2 class="rs-bloom-title">${escHtml(top.industry || '--')}</h2>
+                <div class="rs-bloom-stats">
+                    <span><strong>${top.stock_count || 0}</strong> RS &gt; 80 Stocks</span>
+                    <span>&bull;</span>
+                    <span>Bloom Score: <strong class="text-gold">${top.bloom_score || 0}</strong></span>
+                    <span>&bull;</span>
+                    <span>Avg RS Rating: <strong class="text-green">${top.avg_rs_rating || 0}</strong></span>
+                    <span>&bull;</span>
+                    <span>Avg 3M Return: <strong class="${(top.avg_roc60 || 0) >= 0 ? 'text-green' : 'text-red'}">${(top.avg_roc60 || 0) >= 0 ? '+' : ''}${top.avg_roc60 || 0}%</strong></span>
+                </div>
+            </div>
+            <div class="rs-bloom-leader-box">
+                <div class="rs-leader-tag"><i class="fa-solid fa-crown text-gold"></i> #1 INDUSTRY LEADER</div>
+                <div class="rs-leader-name-row">
+                    <span class="rs-leader-sym">${escHtml(topLdr.symbol || '--')}</span>
+                    <span class="badge badge-success" style="font-size:0.7rem;">RS ${topLdr.rs_rating || '--'}</span>
+                </div>
+                <div class="rs-leader-sub">${escHtml(topLdr.name || '')} &bull; ₹${Number(topLdr.current_price || 0).toLocaleString('en-IN')}</div>
+                <div class="rs-leader-metrics">
+                    <span class="${(topLdr.roc60 || 0) >= 0 ? 'text-green' : 'text-red'}">3M: ${(topLdr.roc60 || 0) >= 0 ? '+' : ''}${topLdr.roc60 || 0}%</span>
+                    <span>1M: ${(topLdr.roc20 || 0) >= 0 ? '+' : ''}${topLdr.roc20 || 0}%</span>
+                    <span>RSI: ${topLdr.rsi14 || '--'}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Industry Ranking Controls -->
+        <div class="rs-ind-toolbar">
+            <div class="rs-ind-toolbar-title">
+                <i class="fa-solid fa-layer-group text-cyan"></i> <strong>${groups.length} Blooming Industries</strong> (Grouped from Screener.in RS &gt; 80 Universe)
+            </div>
+            <div class="rs-ind-sort-pills">
+                <button class="pill ${state.industrySortBy === 'bloom_score' ? 'active' : ''}" data-indsort="bloom_score">Bloom Score (Strength + Breadth)</button>
+                <button class="pill ${state.industrySortBy === 'avg_rs' ? 'active' : ''}" data-indsort="avg_rs">Highest Avg RS Rating</button>
+                <button class="pill ${state.industrySortBy === 'roc60' ? 'active' : ''}" data-indsort="roc60">Strongest 3M Momentum</button>
+                <button class="pill ${state.industrySortBy === 'breadth' ? 'active' : ''}" data-indsort="breadth">Most Stocks (Breadth)</button>
+            </div>
+        </div>
+    `;
+
+    html += groups.map((g, idx) => {
+        const ldr = g.leader || {};
+        const mcapLdr = g.mcap_leader;
+        const displayRank = idx + 1;
+
+        return `
+            <div class="rs-industry-card ${displayRank === 1 ? 'rs-industry-top' : ''}">
+                <div class="rs-ind-card-header">
+                    <div class="rs-ind-title-group">
+                        <span class="rs-ind-rank">#${displayRank}</span>
+                        <div>
+                            <h3 class="rs-ind-name">${escHtml(g.industry)}</h3>
+                            <div class="rs-ind-substats">
+                                <span class="badge badge-cyan" style="font-size:0.7rem;">${g.stock_count} Qualified Stocks</span>
+                                <span>Bloom Score: <strong class="text-gold">${g.bloom_score}</strong></span>
+                                <span>Avg RS: <strong class="text-green">${g.avg_rs_rating}</strong></span>
+                                <span>Avg 1M: <strong class="${g.avg_roc20 >= 0 ? 'text-green' : 'text-red'}">${g.avg_roc20 >= 0 ? '+' : ''}${g.avg_roc20}%</strong></span>
+                                <span>Avg 3M: <strong class="${g.avg_roc60 >= 0 ? 'text-green' : 'text-red'}">${g.avg_roc60 >= 0 ? '+' : ''}${g.avg_roc60}%</strong></span>
+                                <span>Avg ROCE: <strong>${g.avg_roce}%</strong></span>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="btn btn-secondary btn-sm btn-filter-industry" data-industry="${escHtml(g.industry)}">
+                        <i class="fa-solid fa-filter"></i> Show All ${g.stock_count} Cards
+                    </button>
+                </div>
+
+                <!-- Highlighted Leader Strip -->
+                <div class="rs-ind-leader-strip">
+                    <div class="rs-leader-badge-col">
+                        <span class="badge badge-warning" style="font-size:0.72rem;"><i class="fa-solid fa-trophy"></i> #1 RS LEADER</span>
+                        <strong class="rs-ldr-sym">${escHtml(ldr.symbol)}</strong>
+                        <span class="rs-ldr-fullname">${escHtml(ldr.name)}</span>
+                        <span class="rs-ldr-subind">(${escHtml(ldr.sub_industry || g.industry)})</span>
+                    </div>
+                    <div class="rs-leader-stats-col">
+                        <span>CMP: <strong>₹${Number(ldr.current_price || 0).toLocaleString('en-IN')}</strong></span>
+                        <span>RS: <strong class="text-green">${ldr.rs_rating}</strong></span>
+                        <span>1M: <strong class="${(ldr.roc20 || 0) >= 0 ? 'text-green' : 'text-red'}">${(ldr.roc20 || 0) >= 0 ? '+' : ''}${ldr.roc20}%</strong></span>
+                        <span>3M: <strong class="${(ldr.roc60 || 0) >= 0 ? 'text-green' : 'text-red'}">${(ldr.roc60 || 0) >= 0 ? '+' : ''}${ldr.roc60}%</strong></span>
+                        <span>RSI: <strong>${ldr.rsi14}</strong></span>
+                        <span>ROCE: <strong class="text-cyan">${ldr.roce}%</strong></span>
+                        <button class="btn btn-primary btn-xs btn-rs-chart" data-symbol="${escHtml(ldr.symbol)}">
+                            <i class="fa-solid fa-chart-candlestick"></i> Chart
+                        </button>
+                    </div>
+                    ${mcapLdr ? `
+                        <div class="rs-bellwether-note">
+                            <i class="fa-solid fa-building-columns text-cyan"></i> <strong>Largest Bellwether:</strong> ${escHtml(mcapLdr.symbol)} (MCap ₹${Number(mcapLdr.mcap || 0).toLocaleString('en-IN')} Cr &bull; RS ${mcapLdr.rs_rating} &bull; 3M ${mcapLdr.roc60 >= 0 ? '+' : ''}${mcapLdr.roc60}% &bull; RSI ${mcapLdr.rsi14})
+                        </div>
+                    ` : ''}
+                </div>
+
+                <!-- Ranked Stocks Inside This Industry -->
+                <div class="rs-ind-table-wrap">
+                    <table class="rs-ind-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Stock</th>
+                                <th>Sub-Industry</th>
+                                <th>CMP (₹)</th>
+                                <th>RS Rating</th>
+                                <th>1M %</th>
+                                <th>3M %</th>
+                                <th>vs Nifty (3M)</th>
+                                <th>RSI</th>
+                                <th>ROCE %</th>
+                                <th>Chart</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${(g.stocks || []).map((st, sIdx) => `
+                                <tr class="${sIdx === 0 ? 'rs-row-leader' : ''}">
+                                    <td>${sIdx === 0 ? '<i class="fa-solid fa-crown text-gold" title="Industry Leader"></i>' : sIdx + 1}</td>
+                                    <td><strong>${escHtml(st.symbol)}</strong> <small class="rs-row-name">${escHtml(st.name)}</small></td>
+                                    <td><small>${escHtml(st.sub_industry || g.industry)}</small></td>
+                                    <td>₹${Number(st.current_price || 0).toLocaleString('en-IN')}</td>
+                                    <td><span class="badge badge-success" style="font-size:0.68rem;">${st.rs_rating}</span></td>
+                                    <td class="${st.roc20 >= 0 ? 'text-green' : 'text-red'}">${st.roc20 >= 0 ? '+' : ''}${st.roc20}%</td>
+                                    <td class="${st.roc60 >= 0 ? 'text-green' : 'text-red'}">${st.roc60 >= 0 ? '+' : ''}${st.roc60}%</td>
+                                    <td class="${st.rs_vs_nifty_3m >= 0 ? 'text-cyan' : 'text-red'}">${st.rs_vs_nifty_3m >= 0 ? '+' : ''}${st.rs_vs_nifty_3m}%</td>
+                                    <td>${st.rsi14}</td>
+                                    <td>${st.roce}%</td>
+                                    <td>
+                                        <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(st.symbol)}">
+                                            <i class="fa-solid fa-chart-line"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    el.signalsContainer.innerHTML = html;
+
+    // Bind Industry View Events
+    el.signalsContainer.querySelectorAll('[data-indsort]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.industrySortBy = btn.dataset.indsort;
+            renderBloomingIndustries();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-filter-industry').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const ind = btn.dataset.industry || '';
+            state.activeTab = 'core';
+            el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
+            if (el.inputSearch) {
+                el.inputSearch.value = ind;
+                state.searchQuery = ind.toLowerCase();
+            }
+            renderSignals();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-rs-chart').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = btn.dataset.symbol;
+            const match = state.signals.find(x => x.symbol === sym) || sym;
+            openChartModal(match);
+        });
+    });
+}
+
 // Create a Single Signal Card Component
 function createSignalCard(s) {
     const card = document.createElement('div');
@@ -578,7 +818,8 @@ function createSignalCard(s) {
     } else if (state.mode === 'momentum') {
         ageBadge = '<span class="badge badge-success"><span class="pulse-dot"></span> MOMENTUM LEADER</span>';
     } else if (state.mode === 'rsi') {
-        ageBadge = '<span class="badge badge-success"><span class="pulse-dot"></span> RS > 80 LEADER</span>';
+        const rsBadge = s.rs_rating ? `RS ${s.rs_rating} LEADER` : 'RS > 80 LEADER';
+        ageBadge = `<span class="badge badge-success"><span class="pulse-dot"></span> ${rsBadge}</span>`;
     } else {
         // Intraday (Bars / Minutes)
         if ((s.bars_ago || 0) <= 1) {
