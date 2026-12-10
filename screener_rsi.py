@@ -425,6 +425,7 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict]
                 "roc60": x.get("roc60", 0.0),
                 "roce": fund.get("roce", 0.0),
                 "mcap": fund.get("mcap", 0.0),
+                "avg_volume_20d": x.get("avg_volume_20d", 0),
                 "supertrend_direction": x.get("supertrend_direction", "Bullish (Green)"),
             }
 
@@ -464,14 +465,13 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict]
     return qualified, industry_leaders, top_summary
 
 
+MIN_RS_AVG_VOLUME = 100000  # Minimum 100k average daily shares traded (20-day SMA)
+
+
 def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict:
     """
-    Relative Strength (> 80) + Fundamental Growth Screener powered by Screener.in (4103939).
-    Query:
-    Market Capitalization > 500 AND Current price > 10 AND Current price > DMA 200 AND
-    DMA 50 > DMA 200 AND Relative Strength >80 AND Net profit > 100 AND
-    Net profit > Net Profit preceding year AND Sales > Sales preceding year AND
-    Return on capital employed > 15 AND Debt to equity < 1 AND Volume > 10000
+    Relative Strength (> 80) + Fundamental Growth Screener powered by Screener.in (4103939),
+    strictly filtered for liquid stocks with >= 100,000 average daily shares traded (20D Avg Vol).
     """
     t_start = time.time()
 
@@ -481,7 +481,12 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
             if (time.time() - mtime) < 300: # 5 min cache
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
                     cached_data = json.load(f)
-                    if cached_data.get("signals") and cached_data.get("industry_leaders") and cached_data.get("strategy") == "Relative Strength > 80":
+                    if (
+                        cached_data.get("signals")
+                        and cached_data.get("industry_leaders")
+                        and cached_data.get("strategy") == "Relative Strength > 80"
+                        and cached_data.get("min_avg_volume") == MIN_RS_AVG_VOLUME
+                    ):
                         return cached_data
         except Exception:
             pass
@@ -490,10 +495,15 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
 
     raw_stocks = fetch_screener_in_screen("4103939")
     qualified = []
+    filtered_out_low_vol = 0
     if raw_stocks:
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             for r in executor.map(enrich_momentum_stock, raw_stocks):
                 if r:
+                    avg_vol = r.get("avg_volume_20d", 0) or 0
+                    if avg_vol < MIN_RS_AVG_VOLUME:
+                        filtered_out_low_vol += 1
+                        continue
                     r["suitability"] = "ACTIONABLE - RELATIVE STRENGTH > 80"
                     r["confidence_label"] = "RS > 80 LEADER" if r.get("confidence_score", 0) >= 6 else "RS > 80 + GROWTH"
                     qualified.append(r)
@@ -506,13 +516,14 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
         "status": "success",
         "mode": "rsi",
         "strategy": "Relative Strength > 80",
+        "min_avg_volume": MIN_RS_AVG_VOLUME,
         "source_url": USER_SCREEN_URL,
         "query": (
             "Market Capitalization > 500 AND Current price > 10 AND "
             "Current price > DMA 200 AND DMA 50 > DMA 200 AND "
             "Relative Strength >80 AND Net profit > 100 AND "
             "Net profit > Net Profit preceding year AND Sales > Sales preceding year AND "
-            "Return on capital employed > 15 AND Debt to equity < 1 AND Volume > 10000"
+            "Return on capital employed > 15 AND Debt to equity < 1 AND Avg Daily Volume >= 100,000"
         ),
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "scan_duration_sec": t_elapsed,
@@ -523,6 +534,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
         "signals": qualified,
         "summary": {
             "total_candidates_passed_all": len(qualified),
+            "filtered_out_low_volume": filtered_out_low_vol,
             "actionable_buys": len(qualified),
             "actionable_sells": 0,
             "not_suitable": 0,

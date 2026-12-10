@@ -251,6 +251,8 @@ def enrich_momentum_stock(stock: dict) -> dict:
         curr_roc250 = 40.0
         rs_composite = round(0.30 * curr_roc20 + 0.35 * curr_roc60 + 0.20 * curr_roc126 + 0.15 * curr_roc250, 2)
         curr_52w_gap = 5.0
+        curr_vol = 0.0
+        avg_vol20 = 0.0
         latest_date_str = datetime.now().strftime("%Y-%m-%d")
         has_ohlcv = False
 
@@ -331,6 +333,8 @@ def enrich_momentum_stock(stock: dict) -> dict:
         "roc250": round(curr_roc250, 2),
         "rs_composite": rs_composite,
         "pct_from_52w_high": round(curr_52w_gap, 1),
+        "volume": int(round(curr_vol)),
+        "avg_volume_20d": int(round(avg_vol20)),
         "volume_ratio": round(vol_ratio, 2),
         "pct_from_trigger": pct_from_50dma,
         "pct_from_ema": pct_from_50dma,

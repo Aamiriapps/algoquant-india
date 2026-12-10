@@ -374,12 +374,12 @@ function setMode(newMode) {
         if (el.btnModeRsi) el.btnModeRsi.classList.add('active');
         el.btnModeIntraday.classList.remove('active');
 
-        el.headerStrategySubtitle.textContent = 'Relative Strength (> 80) & Fundamental Growth Screener (Screener.in)';
-        el.bannerModeVal.textContent = 'Relative Strength (> 80) + Fundamental Growth (Full List)';
-        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Mcap > ₹500 Cr | Price > 10 | Price > 200 DMA | 50 DMA > 200 DMA | Relative Strength > 80 | NP > ₹100 Cr & YoY Growth | Sales YoY Growth | ROCE > 15% | D/E < 1 | Vol > 10,000';
-        el.tabCoreLabel.textContent = 'All RS > 80 Stocks (Full List)';
-        el.signalsHeading.textContent = 'Relative Strength (> 80) & Growth Leaders';
-        el.signalsDesc.innerHTML = 'Showing all qualified Relative Strength (&gt; 80) stocks from your Screener: <a href="https://www.screener.in/screens/4103939/momentum-stocks-by-mohammed-s-ali/" target="_blank" style="color: var(--accent-gold); font-weight: 600; text-decoration: underline;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Momentum Stocks by Mohammed S Ali (Screener.in)</a>';
+        el.headerStrategySubtitle.textContent = 'Relative Strength (> 80) & Fundamental Growth Screener (Avg Vol ≥ 100K/day)';
+        el.bannerModeVal.textContent = 'Relative Strength (> 80) + Avg Vol ≥ 100K/day';
+        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Mcap > ₹500 Cr | Price > 10 | Price > 200 DMA | 50 DMA > 200 DMA | Relative Strength > 80 | NP > ₹100 Cr & YoY Growth | Sales YoY Growth | ROCE > 15% | D/E < 1 | Avg Daily Vol ≥ 100K';
+        el.tabCoreLabel.textContent = 'All RS > 80 Stocks (Avg Vol ≥ 100K)';
+        el.signalsHeading.textContent = 'Relative Strength (> 80) & Growth Leaders (Avg Vol ≥ 100K/day)';
+        el.signalsDesc.innerHTML = 'Showing liquid RS (&gt; 80) stocks with <strong>20D Avg Volume ≥ 100,000 shares/day</strong> from Screener: <a href="https://www.screener.in/screens/4103939/momentum-stocks-by-mohammed-s-ali/" target="_blank" style="color: var(--accent-gold); font-weight: 600; text-decoration: underline;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Momentum Stocks by Mohammed S Ali (Screener.in)</a>';
         el.loadingText.textContent = 'Scanning Screener.in Relative Strength (> 80) & Industry Leaders...';
         el.kpiTriggersLabel.textContent = 'RS > 80 Leaders';
         el.kpiTriggersSub.textContent = 'Relative Strength stocks found';
@@ -978,6 +978,7 @@ function createSignalCard(s) {
                 ${s.rs_vs_nifty_3m !== undefined ? `<span>&bull;</span><span>vs Nifty: <strong class="${s.rs_vs_nifty_3m >= 0 ? 'text-cyan' : 'text-red'}">${s.rs_vs_nifty_3m > 0 ? '+' : ''}${s.rs_vs_nifty_3m}%</strong></span>` : ''}
                 <span>&bull;</span>
                 <span>Vol Ratio: <strong>${s.volume_ratio !== undefined ? s.volume_ratio : 1.0}x</strong></span>
+                ${s.avg_volume_20d ? `<span>&bull;</span><span>Avg Vol (20D): <strong class="text-cyan">${s.avg_volume_20d >= 1000000 ? (s.avg_volume_20d / 1000000).toFixed(2) + 'M' : Math.round(s.avg_volume_20d / 1000) + 'K'}</strong></span>` : ''}
                 ${s.adx14 ? `<span>&bull;</span><span>ADX: <strong>${s.adx14}</strong></span>` : ''}
                 ${s.macd_hist !== undefined ? `<span>&bull;</span><span>MACD: <strong>${s.macd_hist > 0 ? '+' : ''}${s.macd_hist}</strong></span>` : ''}
                 ${s.roc20 !== undefined ? `<span>&bull;</span><span>ROC20: <strong>${s.roc20 > 0 ? '+' : ''}${s.roc20}%</strong></span>` : ''}
