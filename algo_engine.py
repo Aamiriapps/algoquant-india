@@ -532,7 +532,7 @@ def fetch_stock_data(symbol: str, range_str: str = "1y", interval: str = "1d", f
                         "Accept": "application/json"
                     }
                     with _YF_SEMAPHORE:
-                        resp = _HTTP_SESSION.get(url, headers=headers, timeout=10)
+                        resp = _HTTP_SESSION.get(url, headers=headers, timeout=(3.5, 5.5))
                     if resp.status_code == 200:
                         data = resp.json()
                         if "chart" in data and "result" in data["chart"] and data["chart"]["result"]:
@@ -549,7 +549,9 @@ def fetch_stock_data(symbol: str, range_str: str = "1y", interval: str = "1d", f
                         time.sleep(0.45 * (attempt + 1))
                     else:
                         time.sleep(0.2)
-                except Exception:
+                except Exception as exc:
+                    if isinstance(exc, requests.exceptions.Timeout) and attempt >= 1:
+                        break
                     time.sleep(0.2)
             if raw_payload or saw_not_found:
                 break

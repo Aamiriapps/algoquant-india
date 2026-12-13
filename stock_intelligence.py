@@ -12,6 +12,7 @@ import json
 import time
 import html
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
@@ -22,6 +23,8 @@ CACHE_INTEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cach
 os.makedirs(CACHE_INTEL_DIR, exist_ok=True)
 
 _INTEL_MEM_CACHE = {}  # symbol -> (dict, timestamp)
+_INTEL_REFRESHING = set()
+_INTEL_REFRESH_LOCK = threading.Lock()
 _NSE_SESSION = None
 _NSE_SESSION_TS = 0.0
 _NSE_LOCK = threading.Lock()
@@ -47,7 +50,7 @@ def _get_nse_session(force_reset: bool = False) -> requests.Session:
                 "Referer": "https://www.nseindia.com/",
             })
             try:
-                s.get("https://www.nseindia.com", timeout=8)
+                s.get("https://www.nseindia.com", timeout=(3, 4))
             except Exception:
                 pass
             _NSE_SESSION = s
@@ -61,7 +64,7 @@ def _nse_get_json(url: str):
         session = _get_nse_session(force_reset=(attempt == 1))
         try:
             with _NSE_SEMAPHORE:
-                resp = session.get(url, timeout=7)
+                resp = session.get(url, timeout=(3, 4))
             if resp.status_code == 200:
                 return resp.json()
             if resp.status_code in (401, 403):
@@ -344,7 +347,7 @@ def fetch_corporate_actions(symbol: str) -> list:
         for suffix in (".NS", ".BO"):
             try:
                 url = f"https://query1.finance.yahoo.com/v8/finance/chart/{clean_sym}{suffix}?range=1y&interval=1d&events=div,split"
-                r = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=6)
+                r = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=(3, 4))
                 if r.status_code == 200:
                     res = r.json().get("chart", {}).get("result", [])
                     if res:
@@ -477,7 +480,7 @@ def fetch_google_news(symbol: str, company_name: str = "") -> list:
     cutoff = datetime.now() - timedelta(days=45)
 
     try:
-        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=7)
+        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=(3, 4))
         if resp.status_code != 200:
             return []
         root = ET.fromstring(resp.content)
@@ -544,7 +547,7 @@ def resolve_company_name(symbol: str, fallback_name: str = "") -> str:
         r = requests.get(
             f"https://www.screener.in/api/company/search/?q={urllib.parse.quote(clean_sym)}",
             headers={"User-Agent": USER_AGENT},
-            timeout=4
+            timeout=(2.5, 3)
         )
         if r.status_code == 200:
             items = r.json()
@@ -652,6 +655,33 @@ def build_fear_caution_verdict(
     }
 
 
+def _refresh_intel_async(clean_sym: str, company_name: str = ""):
+    """Background worker to refresh stale disk/mem intelligence without blocking UI loads."""
+    try:
+        get_stock_intelligence(clean_sym, company_name=company_name, force_refresh=True)
+    except Exception:
+        pass
+    finally:
+        with _INTEL_REFRESH_LOCK:
+            _INTEL_REFRESHING.discard(clean_sym)
+
+
+def _fetch_live_intel(clean_sym: str, company_name: str = "") -> tuple:
+    """Concurrently fetches corporate actions, upcoming events, announcements, and news."""
+    resolved_name = resolve_company_name(clean_sym, company_name)
+    _get_nse_session()  # Pre-warm shared NSE cookies before fanning out
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_ca = pool.submit(fetch_corporate_actions, clean_sym)
+        f_ev = pool.submit(fetch_nse_upcoming_events, clean_sym)
+        f_an = pool.submit(fetch_nse_announcements, clean_sym)
+        f_nw = pool.submit(fetch_google_news, clean_sym, resolved_name)
+        corp_actions = f_ca.result()
+        upcoming_events = f_ev.result()
+        announcements = f_an.result()
+        news = f_nw.result()
+    return resolved_name, corp_actions, upcoming_events, announcements, news
+
+
 def get_stock_intelligence(
     symbol: str,
     company_name: str = "",
@@ -660,7 +690,7 @@ def get_stock_intelligence(
 ) -> dict:
     """
     Returns verified Corporate Actions, Upcoming Events, NSE Filings, News, and Fear/Caution Verdict.
-    Uses 15-minute memory/disk cache unless force_refresh=True.
+    Uses 15-minute memory/disk cache; serves stale cache immediately on non-forced loads while refreshing in background.
     """
     clean_sym = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
     now_ts = time.time()
@@ -668,39 +698,54 @@ def get_stock_intelligence(
     disk_path = os.path.join(CACHE_INTEL_DIR, f"{clean_sym}.json")
 
     cached_payload = None
+    stale_payload = None
     if not force_refresh:
         if clean_sym in _INTEL_MEM_CACHE:
             data, ts = _INTEL_MEM_CACHE[clean_sym]
             if (now_ts - ts) < cache_ttl:
                 cached_payload = data
+            else:
+                stale_payload = data
         if cached_payload is None and os.path.exists(disk_path):
             try:
-                if (now_ts - os.path.getmtime(disk_path)) < cache_ttl:
-                    with open(disk_path, "r", encoding="utf-8") as f:
-                        cached_payload = json.load(f)
-                        _INTEL_MEM_CACHE[clean_sym] = (cached_payload, os.path.getmtime(disk_path))
+                mtime = os.path.getmtime(disk_path)
+                with open(disk_path, "r", encoding="utf-8") as f:
+                    disk_data = json.load(f)
+                if (now_ts - mtime) < cache_ttl:
+                    cached_payload = disk_data
+                    _INTEL_MEM_CACHE[clean_sym] = (cached_payload, mtime)
+                elif stale_payload is None:
+                    stale_payload = disk_data
             except Exception:
                 cached_payload = None
 
-    if cached_payload is not None:
+    chosen_payload = cached_payload
+    if chosen_payload is None and stale_payload is not None:
+        chosen_payload = stale_payload
+        with _INTEL_REFRESH_LOCK:
+            if clean_sym not in _INTEL_REFRESHING:
+                _INTEL_REFRESHING.add(clean_sym)
+                threading.Thread(
+                    target=_refresh_intel_async,
+                    args=(clean_sym, company_name),
+                    daemon=True
+                ).start()
+
+    if chosen_payload is not None:
         # Recompute fear verdict with latest technical context without extra network call
         verdict = build_fear_caution_verdict(
             clean_sym,
-            cached_payload.get("corporate_actions", []),
-            cached_payload.get("upcoming_events", []),
-            cached_payload.get("announcements", []),
-            cached_payload.get("news", []),
+            chosen_payload.get("corporate_actions", []),
+            chosen_payload.get("upcoming_events", []),
+            chosen_payload.get("announcements", []),
+            chosen_payload.get("news", []),
             technical_context=technical_context
         )
-        res = dict(cached_payload)
+        res = dict(chosen_payload)
         res["assessment"] = verdict
         return res
 
-    resolved_name = resolve_company_name(clean_sym, company_name)
-    corp_actions = fetch_corporate_actions(clean_sym)
-    upcoming_events = fetch_nse_upcoming_events(clean_sym)
-    announcements = fetch_nse_announcements(clean_sym)
-    news = fetch_google_news(clean_sym, resolved_name)
+    resolved_name, corp_actions, upcoming_events, announcements, news = _fetch_live_intel(clean_sym, company_name)
 
     assessment = build_fear_caution_verdict(
         clean_sym, corp_actions, upcoming_events, announcements, news, technical_context=technical_context

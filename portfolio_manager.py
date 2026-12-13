@@ -345,7 +345,8 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
                          quantity: int = 0, buy_date: str = None, initial_sl: float = None, 
                          target1: float = None, target2: float = None,
                          target3: float = None, target4: float = None,
-                         force_network: bool = False) -> dict:
+                         force_network: bool = False,
+                         force_intel_refresh: bool = False) -> dict:
     """
     Performs comprehensive pro swing algorithmic analysis:
     - If is_bought=True: Exit / Trailing SL / Target status / PnL.
@@ -485,7 +486,7 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             intel_data = get_stock_intelligence(
                 clean_sym,
                 company_name=meta["name"],
-                force_refresh=force_network,
+                force_refresh=force_intel_refresh,
                 technical_context={"supertrend_dir": curr_st_dir, "rsi14": round(curr_rsi, 1)}
             )
             if intel_data and intel_data.get("resolved_name") and "(NSE)" in display_name:
@@ -1189,7 +1190,8 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 target2=float(h.get("target2", 0)) if h.get("target2") else None,
                 target3=float(h.get("target3", 0)) if h.get("target3") else None,
                 target4=float(h.get("target4", 0)) if h.get("target4") else None,
-                force_network=True
+                force_network=True,
+                force_intel_refresh=force_refresh
             ): h for h in holdings
         }
 
@@ -1204,7 +1206,8 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 target2=float(w.get("target2", 0)) if w.get("target2") else None,
                 target3=float(w.get("target3", 0)) if w.get("target3") else None,
                 target4=float(w.get("target4", 0)) if w.get("target4") else None,
-                force_network=True
+                force_network=True,
+                force_intel_refresh=force_refresh
             ): w for w in watchlist
         }
 

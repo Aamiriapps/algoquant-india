@@ -1914,10 +1914,13 @@ async function fetchPortfolioData(force = false) {
 
     try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 25000);
+        const timeoutId = setTimeout(() => controller.abort(), 45000);
         const url = `/api/portfolio?refresh=${force}${portfolioState.activePortfolioId ? `&portfolio_id=${portfolioState.activePortfolioId}` : ''}`;
         const resp = await fetch(url, { signal: controller.signal });
         clearTimeout(timeoutId);
+        if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}`);
+        }
         const data = await resp.json();
 
         if (data.status === 'success') {
@@ -1944,11 +1947,32 @@ async function fetchPortfolioData(force = false) {
             if (force && typeof showNotification === 'function') {
                 showNotification('Live prices, dynamic SL/Targets & verified NSE news refreshed!', 'success');
             }
+        } else {
+            throw new Error(data.error || 'Failed to load portfolio data');
         }
     } catch (err) {
         console.error('Portfolio Fetch Error:', err);
+        const isTimeout = err && err.name === 'AbortError';
+        const errMsg = isTimeout
+            ? 'Live quote request timed out. Please retry loading your portfolio.'
+            : 'Unable to load portfolio data right now. Please try again.';
+        if ((!portfolioState.holdings || portfolioState.holdings.length === 0) && (!portfolioState.watchlist || portfolioState.watchlist.length === 0)) {
+            const container = document.getElementById('holdings-list-container');
+            if (container) {
+                container.innerHTML = `
+                    <div class="empty-container">
+                        <i class="fa-solid fa-wifi empty-icon" style="color: var(--accent-amber);"></i>
+                        <div class="empty-title">Portfolio Data Delayed</div>
+                        <div class="empty-desc">${errMsg}</div>
+                        <button class="btn-primary" style="margin-top: 1rem;" onclick="fetchPortfolioData(false)">
+                            <i class="fa-solid fa-rotate"></i> Retry Loading Portfolio
+                        </button>
+                    </div>
+                `;
+            }
+        }
         if (typeof showNotification === 'function') {
-            showNotification('Network delay: Kept current portfolio view intact.', 'warning');
+            showNotification(errMsg, 'warning');
         }
     } finally {
         if (btnRefresh) {
@@ -2165,9 +2189,9 @@ function renderTradePlanStrip(plan, isBought = true) {
                         <strong style="color:#fff;">₹${formatNum(sl.sl_5pct || (plan.entry_price * 0.95))}</strong>
                     </div>
                     ${sl.locked_profit_amt > 0
-                        ? `<div class="tp-card-profit text-green" style="margin-top:3px;">Locked Profit: +₹${formatNum(sl.locked_profit_amt)}</div>`
-                        : (sl.open_risk_amt != null ? `<div class="tp-card-profit text-red" style="margin-top:3px;">Open Risk: ₹${formatNum(sl.open_risk_amt)}</div>` : '')
-                    }
+            ? `<div class="tp-card-profit text-green" style="margin-top:3px;">Locked Profit: +₹${formatNum(sl.locked_profit_amt)}</div>`
+            : (sl.open_risk_amt != null ? `<div class="tp-card-profit text-red" style="margin-top:3px;">Open Risk: ₹${formatNum(sl.open_risk_amt)}</div>` : '')
+        }
                 </div>
 
                 <!-- Target 1 -->
