@@ -10,8 +10,16 @@ const state = {
     industryLeaders: [],
     topBloomingIndustry: null,
     industrySortBy: 'bloom_score',
+    sectorRotation: null,
+    rotationWindow: 'daily',     // 'daily' | 'weekly' | 'both'
+    rotationSortBy: 'score',     // 'score' | 'breadth' | 'move' | 'alpha'
+    rotationGainersOnly: true,
+    zangerData: null,
+    zangerPatternFilter: 'ALL',
+    zangerCapital: 100000,
+    zangerRiskPct: 1.0,
     summary: {},
-    activeTab: 'core',       // 'core' | 'enhanced' | 'industries'
+    activeTab: 'core',       // 'core' | 'enhanced' | 'industries' | 'sector_rotation' | 'zanger_ready' | 'zanger_breakout' | 'zanger_all' | 'zanger_playbook'
     activeFilter: 'actionable', // Default: Only show genuine actionable stocks that qualify the entry filter
     sortBy: 'rsi_desc',
     searchQuery: '',
@@ -38,6 +46,7 @@ const el = {
     btnModeDaily: document.getElementById('btn-mode-daily'),
     btnModeMomentum: document.getElementById('btn-mode-momentum'),
     btnModeRsi: document.getElementById('btn-mode-rsi'),
+    btnModeZanger: document.getElementById('btn-mode-zanger'),
     btnModeIntraday: document.getElementById('btn-mode-intraday'),
     btnModePortfolio: document.getElementById('btn-mode-portfolio'),
     screenerView: document.getElementById('screener-view'),
@@ -167,6 +176,13 @@ function initEventListeners() {
         });
     }
 
+    if (el.btnModeZanger) {
+        el.btnModeZanger.addEventListener('click', () => {
+            if (state.mode === 'zanger') return;
+            setMode('zanger');
+        });
+    }
+
     el.btnModeIntraday.addEventListener('click', () => {
         if (state.mode === 'intraday') return;
         setMode('intraday');
@@ -194,7 +210,7 @@ function initEventListeners() {
     const btnRefreshUniv = document.getElementById('btn-refresh-universe');
     if (btnRefreshUniv) {
         btnRefreshUniv.addEventListener('click', async () => {
-            if (state.mode === 'momentum' || state.mode === 'rsi') {
+            if (state.mode === 'momentum' || state.mode === 'rsi' || state.mode === 'zanger') {
                 fetchScanData(true);
                 return;
             }
@@ -277,10 +293,46 @@ function initEventListeners() {
         if (e.target === el.calcModal) el.calcModal.classList.add('hidden');
     });
 
-    // Position Calculator Form Submission
+    // Position Calculator Form Submission & Live Inputs
     el.calcForm.addEventListener('submit', (e) => {
         e.preventDefault();
         calculatePositionSizing();
+    });
+
+    if (el.calcSymbol) {
+        el.calcSymbol.addEventListener('input', (e) => {
+            e.target.value = e.target.value.toUpperCase().trim();
+        });
+    }
+
+    const syncRiskPresetPills = () => {
+        const currentVal = parseFloat(el.calcRiskPct?.value);
+        document.querySelectorAll('.calc-risk-pill').forEach(pill => {
+            const pVal = parseFloat(pill.dataset.risk);
+            pill.classList.toggle('active', !isNaN(currentVal) && Math.abs(currentVal - pVal) < 0.001);
+        });
+    };
+
+    document.querySelectorAll('.calc-risk-pill').forEach(pill => {
+        pill.addEventListener('click', () => {
+            if (el.calcRiskPct) {
+                el.calcRiskPct.value = pill.dataset.risk;
+                syncRiskPresetPills();
+                calculatePositionSizing();
+            }
+        });
+    });
+
+    [el.calcCapital, el.calcRiskPct, el.calcEntryPrice, el.calcStopLoss, el.calcTarget1].forEach(inp => {
+        if (!inp) return;
+        inp.addEventListener('input', () => {
+            if (inp === el.calcRiskPct) syncRiskPresetPills();
+            const ePrice = parseFloat(el.calcEntryPrice?.value) || 0;
+            const slPrice = parseFloat(el.calcStopLoss?.value) || 0;
+            if (ePrice > 0 && slPrice > 0 && Math.abs(ePrice - slPrice) > 0) {
+                calculatePositionSizing();
+            }
+        });
     });
 }
 
@@ -296,6 +348,7 @@ function setMode(newMode) {
         el.btnModeDaily.classList.remove('active');
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
+        if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
         el.btnModePortfolio.classList.add('active');
 
@@ -312,16 +365,56 @@ function setMode(newMode) {
     if (el.portfolioView) el.portfolioView.classList.add('hidden');
     if (el.screenerView) el.screenerView.classList.remove('hidden');
 
-    // Toggle sub-tabs depending on mode (Blooming Industries tab only inside Relative Strength)
+    // Toggle sub-tabs depending on mode
+    const tabCoreBtn = document.getElementById('tab-core-btn');
     const tabEnhancedBtn = document.getElementById('tab-enhanced-btn');
     const tabIndustriesBtn = document.getElementById('tab-industries-btn');
-    if (newMode === 'rsi') {
+    const tabSectorRotationBtn = document.getElementById('tab-sector-rotation-btn');
+    const tabZangerReadyBtn = document.getElementById('tab-zanger-ready-btn');
+    const tabZangerBreakoutBtn = document.getElementById('tab-zanger-breakout-btn');
+    const tabZangerAllBtn = document.getElementById('tab-zanger-all-btn');
+    const tabZangerPlaybookBtn = document.getElementById('tab-zanger-playbook-btn');
+    const filterPillsWrap = document.getElementById('filter-pills-container');
+
+    if (newMode === 'zanger') {
+        if (tabCoreBtn) tabCoreBtn.classList.add('hidden');
+        if (tabEnhancedBtn) tabEnhancedBtn.classList.add('hidden');
+        if (tabIndustriesBtn) tabIndustriesBtn.classList.add('hidden');
+        if (tabSectorRotationBtn) tabSectorRotationBtn.classList.add('hidden');
+        if (tabZangerReadyBtn) tabZangerReadyBtn.classList.remove('hidden');
+        if (tabZangerBreakoutBtn) tabZangerBreakoutBtn.classList.remove('hidden');
+        if (tabZangerAllBtn) tabZangerAllBtn.classList.remove('hidden');
+        if (tabZangerPlaybookBtn) tabZangerPlaybookBtn.classList.remove('hidden');
+        if (filterPillsWrap) filterPillsWrap.classList.add('hidden');
+        if (!String(state.activeTab || '').startsWith('zanger_')) {
+            state.activeTab = 'zanger_ready';
+        }
+        el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === state.activeTab));
+    } else if (newMode === 'rsi') {
+        if (tabCoreBtn) tabCoreBtn.classList.remove('hidden');
         if (tabEnhancedBtn) tabEnhancedBtn.classList.add('hidden');
         if (tabIndustriesBtn) tabIndustriesBtn.classList.remove('hidden');
+        if (tabSectorRotationBtn) tabSectorRotationBtn.classList.remove('hidden');
+        if (tabZangerReadyBtn) tabZangerReadyBtn.classList.add('hidden');
+        if (tabZangerBreakoutBtn) tabZangerBreakoutBtn.classList.add('hidden');
+        if (tabZangerAllBtn) tabZangerAllBtn.classList.add('hidden');
+        if (tabZangerPlaybookBtn) tabZangerPlaybookBtn.classList.add('hidden');
+        if (filterPillsWrap) filterPillsWrap.classList.remove('hidden');
+        if (String(state.activeTab || '').startsWith('zanger_') || state.activeTab === 'enhanced') {
+            state.activeTab = 'core';
+            el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
+        }
     } else {
+        if (tabCoreBtn) tabCoreBtn.classList.remove('hidden');
         if (tabEnhancedBtn) tabEnhancedBtn.classList.remove('hidden');
         if (tabIndustriesBtn) tabIndustriesBtn.classList.add('hidden');
-        if (state.activeTab === 'industries') {
+        if (tabSectorRotationBtn) tabSectorRotationBtn.classList.add('hidden');
+        if (tabZangerReadyBtn) tabZangerReadyBtn.classList.add('hidden');
+        if (tabZangerBreakoutBtn) tabZangerBreakoutBtn.classList.add('hidden');
+        if (tabZangerAllBtn) tabZangerAllBtn.classList.add('hidden');
+        if (tabZangerPlaybookBtn) tabZangerPlaybookBtn.classList.add('hidden');
+        if (filterPillsWrap) filterPillsWrap.classList.remove('hidden');
+        if (state.activeTab === 'industries' || state.activeTab === 'sector_rotation' || String(state.activeTab || '').startsWith('zanger_')) {
             state.activeTab = 'core';
             el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
         }
@@ -334,6 +427,7 @@ function setMode(newMode) {
         el.btnModeDaily.classList.add('active');
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
+        if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
 
         el.headerStrategySubtitle.textContent = 'Daily 50 EMA + Supertrend (10, 3) Swing Screener';
@@ -350,6 +444,7 @@ function setMode(newMode) {
         el.btnModeDaily.classList.remove('active');
         if (el.btnModeMomentum) el.btnModeMomentum.classList.add('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
+        if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
 
         el.headerStrategySubtitle.textContent = 'Screener.in Momentum & Growth Strategy (All Qualified Stocks)';
@@ -372,6 +467,7 @@ function setMode(newMode) {
         el.btnModeDaily.classList.remove('active');
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.add('active');
+        if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
 
         el.headerStrategySubtitle.textContent = 'Relative Strength (> 80) & Fundamental Growth Screener (Avg Vol ≥ 100K/day)';
@@ -390,12 +486,35 @@ function setMode(newMode) {
         }
         const univText = document.getElementById('btn-universe-text');
         if (univText) univText.textContent = 'Refresh Screener.in';
+    } else if (newMode === 'zanger') {
+        el.btnModeDaily.classList.remove('active');
+        if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
+        if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
+        if (el.btnModeZanger) el.btnModeZanger.classList.add('active');
+        el.btnModeIntraday.classList.remove('active');
+
+        el.headerStrategySubtitle.textContent = 'Dan Zanger ChartPattern.com System — Ready-to-Move Breakouts & Beginner-Safe Risk';
+        el.bannerModeVal.textContent = 'Dan Zanger Breakout Lab (+5% Max Chase Cap & ≤ 6% Hard SL)';
+        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Cup & Handle | High Tight Flag | Ascending Triangle | Flat Base | Bull Flag + 30D Vol Surge + T1 (+15% Trim 30% -> Free Trade)';
+        el.signalsHeading.textContent = 'Dan Zanger Ready-to-Move & Breakout Candidates';
+        el.signalsDesc.innerHTML = 'Strict Chartpattern.com bases with exact <strong>Pivot Buy Price</strong>, <strong>≤ 6% Hard Stop-Loss</strong>, <strong>T1–T3 Profit Ladder</strong>, and <strong>Beginner 1% Risk Sizing</strong>.';
+        el.loadingText.textContent = 'Scanning NSE Leaders for Dan Zanger Chart Bases (Cup & Handle, HTF, Flat Base, Triangles)...';
+        el.kpiTriggersLabel.textContent = 'Zanger Bases Found';
+        el.kpiTriggersSub.textContent = 'Coiled + triggered patterns';
+        el.calcRiskPct.value = '1.0';
+        if (el.selectSort) {
+            state.sortBy = 'zanger_score_desc';
+            el.selectSort.value = 'zanger_score_desc';
+        }
+        const univText = document.getElementById('btn-universe-text');
+        if (univText) univText.textContent = 'Refresh Zanger Scan';
     } else {
         const univText = document.getElementById('btn-universe-text');
         if (univText) univText.textContent = 'Auto-Refresh Momentum Universe';
         el.btnModeDaily.classList.remove('active');
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
+        if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
         el.btnModeIntraday.classList.add('active');
 
         el.headerStrategySubtitle.textContent = 'Intraday 200 EMA + Supertrend (10, 3) Momentum Screener';
@@ -447,6 +566,8 @@ async function fetchScanData(forceRefresh = false) {
         state.signals = data.signals || [];
         state.industryLeaders = data.industry_leaders || [];
         state.topBloomingIndustry = data.top_blooming_industry || null;
+        state.sectorRotation = data.sector_rotation || null;
+        state.zangerData = (reqMode === 'zanger') ? data : state.zangerData;
         state.summary = data.summary || {};
 
         // Update KPIs
@@ -492,6 +613,14 @@ async function fetchScanData(forceRefresh = false) {
 function renderSignals() {
     if (state.mode === 'rsi' && state.activeTab === 'industries') {
         renderBloomingIndustries();
+        return;
+    }
+    if (state.mode === 'rsi' && state.activeTab === 'sector_rotation') {
+        renderSectorRotation();
+        return;
+    }
+    if (state.mode === 'zanger') {
+        renderZangerSection();
         return;
     }
 
@@ -542,6 +671,14 @@ function renderSignals() {
         filtered.sort((a, b) => (parseFloat(b.rs_composite !== undefined ? b.rs_composite : b.roc60) || -999) - (parseFloat(a.rs_composite !== undefined ? a.rs_composite : a.roc60) || -999));
     } else if (state.sortBy === 'rs_comp_asc') {
         filtered.sort((a, b) => (parseFloat(a.rs_composite !== undefined ? a.rs_composite : a.roc60) || 0) - (parseFloat(b.rs_composite !== undefined ? b.rs_composite : b.roc60) || 0));
+    } else if (state.sortBy === 'day_chg_desc') {
+        filtered.sort((a, b) => (parseFloat(b.day_chg_pct) || -999) - (parseFloat(a.day_chg_pct) || -999));
+    } else if (state.sortBy === 'week_chg_desc') {
+        filtered.sort((a, b) => (parseFloat(b.week_chg_pct) || -999) - (parseFloat(a.week_chg_pct) || -999));
+    } else if (state.sortBy === 'zanger_score_desc') {
+        filtered.sort((a, b) => (parseFloat(b.zanger_score) || 0) - (parseFloat(a.zanger_score) || 0));
+    } else if (state.sortBy === 'pivot_near') {
+        filtered.sort((a, b) => Math.abs(parseFloat(a.pct_from_pivot) || 99) - Math.abs(parseFloat(b.pct_from_pivot) || 99));
     } else if (state.sortBy === 'roc60_desc') {
         filtered.sort((a, b) => (parseFloat(b.roc60 !== undefined ? b.roc60 : b.roc20) || -999) - (parseFloat(a.roc60 !== undefined ? a.roc60 : a.roc20) || -999));
     } else if (state.sortBy === 'roc20_desc') {
@@ -797,6 +934,775 @@ function renderBloomingIndustries() {
     });
 }
 
+// Render Daily & Weekly Sector Rotation View inside Relative Strength tab
+function renderSectorRotation() {
+    const rotData = state.sectorRotation || {};
+    const bench = rotData.benchmark || {};
+    let sectors = [...(rotData.sectors || [])];
+    el.signalsContainer.innerHTML = '';
+
+    if (sectors.length === 0) {
+        el.emptyState.classList.add('hidden');
+        el.signalsContainer.innerHTML = `
+            <div class="empty-container">
+                <i class="fa-solid fa-arrows-spin fa-spin empty-icon text-cyan"></i>
+                <div class="empty-title">Loading Sector Rotation Data...</div>
+                <div class="empty-desc">Click <strong>Refresh Scan</strong> above to calculate live Daily &amp; Weekly Sector Rotation across all RS &gt; 80 stocks.</div>
+                <button class="btn btn-primary" style="margin-top: 1rem;" onclick="fetchScanData(true)">
+                    <i class="fa-solid fa-rotate"></i> Refresh RS Rotation Now
+                </button>
+            </div>
+        `;
+        return;
+    }
+    el.emptyState.classList.add('hidden');
+
+    // Search Filter (matches sector name or any stock symbol/name inside)
+    if (state.searchQuery) {
+        sectors = sectors.filter(sec =>
+            (sec.sector || '').toLowerCase().includes(state.searchQuery) ||
+            (sec.stocks || []).some(st =>
+                (st.symbol || '').toLowerCase().includes(state.searchQuery) ||
+                (st.name || '').toLowerCase().includes(state.searchQuery)
+            )
+        );
+    }
+
+    const win = state.rotationWindow || 'daily';
+    const sortMode = state.rotationSortBy || 'score';
+    const gainersOnly = state.rotationGainersOnly !== false;
+
+    // Sort sectors based on selected timeframe (daily, weekly, both) & metric
+    sectors.sort((a, b) => {
+        if (win === 'weekly') {
+            if (sortMode === 'breadth') return (b.up_week_breadth_pct - a.up_week_breadth_pct) || (b.up_week_count - a.up_week_count) || (b.avg_week_all - a.avg_week_all);
+            if (sortMode === 'move') return (b.avg_week_all - a.avg_week_all) || (b.avg_week_gainers - a.avg_week_gainers);
+            if (sortMode === 'alpha') return (b.week_alpha_vs_nifty - a.week_alpha_vs_nifty) || (b.weekly_rotation_score - a.weekly_rotation_score);
+            return ((b.up_week_count > 0 ? 1 : 0) - (a.up_week_count > 0 ? 1 : 0)) || (b.weekly_rotation_score - a.weekly_rotation_score) || (b.avg_week_gainers - a.avg_week_gainers);
+        }
+        if (win === 'both') {
+            const syncA = ((a.up_today_count > 0 && a.up_week_count > 0) ? 1 : 0);
+            const syncB = ((b.up_today_count > 0 && b.up_week_count > 0) ? 1 : 0);
+            if (sortMode === 'breadth') return ((b.up_today_breadth_pct + b.up_week_breadth_pct) - (a.up_today_breadth_pct + a.up_week_breadth_pct));
+            if (sortMode === 'move') return ((b.avg_day_all + b.avg_week_all * 0.4) - (a.avg_day_all + a.avg_week_all * 0.4));
+            if (sortMode === 'alpha') return ((b.day_alpha_vs_nifty + b.week_alpha_vs_nifty) - (a.day_alpha_vs_nifty + a.week_alpha_vs_nifty));
+            return (syncB - syncA) || ((b.daily_rotation_score + b.weekly_rotation_score) - (a.daily_rotation_score + a.weekly_rotation_score));
+        }
+        // Default: 'daily'
+        if (sortMode === 'breadth') return (b.up_today_breadth_pct - a.up_today_breadth_pct) || (b.up_today_count - a.up_today_count) || (b.avg_day_all - a.avg_day_all);
+        if (sortMode === 'move') return (b.avg_day_all - a.avg_day_all) || (b.avg_day_gainers - a.avg_day_gainers);
+        if (sortMode === 'alpha') return (b.day_alpha_vs_nifty - a.day_alpha_vs_nifty) || (b.daily_rotation_score - a.daily_rotation_score);
+        return ((b.up_today_count > 0 ? 1 : 0) - (a.up_today_count > 0 ? 1 : 0)) || (b.daily_rotation_score - a.daily_rotation_score) || (b.avg_day_gainers - a.avg_day_gainers);
+    });
+
+    const topDaily = rotData.top_daily_sector || sectors[0] || {};
+    const topWeekly = rotData.top_weekly_sector || sectors[0] || {};
+    const dLdr = topDaily.daily_leader || {};
+    const wLdr = topWeekly.weekly_leader || {};
+    const fmtPct = (v) => {
+        const n = Number(v || 0);
+        return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
+    };
+    const clsPct = (v) => (Number(v || 0) > 0 ? 'text-green' : (Number(v || 0) < 0 ? 'text-red' : 'text-secondary'));
+
+    const roleBadgeHtml = (role) => {
+        if (role === 'TODAY LEADER') return '<span class="badge badge-success" style="font-size:0.65rem;"><i class="fa-solid fa-bolt"></i> TODAY LEADER</span>';
+        if (role === 'WEEKLY LEADER') return '<span class="badge badge-purple" style="font-size:0.65rem;"><i class="fa-solid fa-crown"></i> WEEKLY LEADER</span>';
+        if (role === 'READY TO MOVE') return '<span class="badge badge-warning" style="font-size:0.65rem;"><i class="fa-solid fa-crosshairs"></i> READY TO MOVE</span>';
+        if (role === 'DUAL MOVER (1D+1W)') return '<span class="badge badge-cyan" style="font-size:0.65rem;">1D + 1W UP</span>';
+        if (role === 'UP TODAY') return '<span class="badge badge-success" style="font-size:0.65rem;">UP TODAY</span>';
+        if (role === 'WEEKLY GAINER') return '<span class="badge badge-secondary" style="font-size:0.65rem;">UP 1W</span>';
+        return '<span class="badge badge-neutral" style="font-size:0.65rem; opacity:0.8;">CONSOLIDATING</span>';
+    };
+
+    let html = `
+        <!-- Benchmark & Breadth Summary Strip -->
+        <div class="rs-rot-benchbar">
+            <div class="rs-rot-bench-items">
+                <span><i class="fa-solid fa-chart-line text-cyan"></i> <strong>NIFTY 50 Benchmark:</strong>
+                    1D <strong class="${clsPct(bench.nifty_1d)}">${fmtPct(bench.nifty_1d)}</strong> &bull;
+                    1W <strong class="${clsPct(bench.nifty_1w)}">${fmtPct(bench.nifty_1w)}</strong>
+                </span>
+                <span>&bull;</span>
+                <span><strong>Up Today (RS &gt; 80):</strong> <strong class="text-green">${bench.total_up_today || 0} / ${bench.total_universe || 0}</strong> stocks</span>
+                <span>&bull;</span>
+                <span><strong>Up This Week (1W):</strong> <strong class="text-cyan">${bench.total_up_week || 0} / ${bench.total_universe || 0}</strong> stocks</span>
+            </div>
+            <div style="font-size: 0.75rem; color: var(--text-muted);">
+                Spot green sectors &amp; coiled high-RS peers poised for follow-through moves
+            </div>
+        </div>
+
+        <!-- Dual Daily & Weekly Sector Spotlight Cards -->
+        <div class="rs-rot-hero-grid">
+            <div class="rs-rot-hero-card rs-rot-hero-daily">
+                <div class="rs-rot-hero-tag text-green"><i class="fa-solid fa-bolt"></i> #1 DAILY ROTATING SECTOR (TODAY)</div>
+                <h2 class="rs-rot-hero-name">${escHtml(topDaily.sector || '--')}</h2>
+                <div class="rs-rot-hero-metrics">
+                    <span>Up Today: <strong class="text-green">${topDaily.up_today_count || 0}/${topDaily.total_stocks || 0}</strong> (${topDaily.up_today_breadth_pct || 0}%)</span>
+                    <span>&bull;</span>
+                    <span>Gainers Avg: <strong class="${clsPct(topDaily.avg_day_gainers)}">${fmtPct(topDaily.avg_day_gainers)}</strong></span>
+                    <span>&bull;</span>
+                    <span>vs Nifty 1D: <strong class="${clsPct(topDaily.day_alpha_vs_nifty)}">${fmtPct(topDaily.day_alpha_vs_nifty)}</strong></span>
+                </div>
+                <div class="rs-rot-hero-leader">
+                    <div>
+                        <span class="badge badge-success" style="font-size:0.65rem;">TODAY LEADER</span>
+                        <strong style="margin-left:0.35rem; color:#fff; font-family:var(--font-mono);">${escHtml(dLdr.symbol || '--')}</strong>
+                        <span style="font-size:0.78rem; color:var(--text-secondary);"> &bull; RS ${dLdr.rs_rating || '--'} &bull; Vol ${dLdr.volume_ratio || 1}x</span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:0.55rem; font-family:var(--font-mono); font-size:0.8rem;">
+                        <strong class="${clsPct(dLdr.day_chg_pct)}">1D: ${fmtPct(dLdr.day_chg_pct)}</strong>
+                        <span class="${clsPct(dLdr.week_chg_pct)}">1W: ${fmtPct(dLdr.week_chg_pct)}</span>
+                        ${dLdr.symbol ? `<button class="btn btn-primary btn-xs btn-rs-chart" data-symbol="${escHtml(dLdr.symbol)}"><i class="fa-solid fa-chart-candlestick"></i></button>` : ''}
+                    </div>
+                </div>
+            </div>
+
+            <div class="rs-rot-hero-card rs-rot-hero-weekly">
+                <div class="rs-rot-hero-tag" style="color:#c084fc;"><i class="fa-solid fa-calendar-week"></i> #1 WEEKLY ROTATING SECTOR (1W BASIS)</div>
+                <h2 class="rs-rot-hero-name">${escHtml(topWeekly.sector || '--')}</h2>
+                <div class="rs-rot-hero-metrics">
+                    <span>Up 1W: <strong style="color:#c084fc;">${topWeekly.up_week_count || 0}/${topWeekly.total_stocks || 0}</strong> (${topWeekly.up_week_breadth_pct || 0}%)</span>
+                    <span>&bull;</span>
+                    <span>Gainers Avg: <strong class="${clsPct(topWeekly.avg_week_gainers)}">${fmtPct(topWeekly.avg_week_gainers)}</strong></span>
+                    <span>&bull;</span>
+                    <span>vs Nifty 1W: <strong class="${clsPct(topWeekly.week_alpha_vs_nifty)}">${fmtPct(topWeekly.week_alpha_vs_nifty)}</strong></span>
+                </div>
+                <div class="rs-rot-hero-leader">
+                    <div>
+                        <span class="badge badge-purple" style="font-size:0.65rem;">WEEKLY LEADER</span>
+                        <strong style="margin-left:0.35rem; color:#fff; font-family:var(--font-mono);">${escHtml(wLdr.symbol || '--')}</strong>
+                        <span style="font-size:0.78rem; color:var(--text-secondary);"> &bull; RS ${wLdr.rs_rating || '--'} &bull; 1M ${fmtPct(wLdr.roc20)}</span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:0.55rem; font-family:var(--font-mono); font-size:0.8rem;">
+                        <strong class="${clsPct(wLdr.week_chg_pct)}">1W: ${fmtPct(wLdr.week_chg_pct)}</strong>
+                        <span class="${clsPct(wLdr.day_chg_pct)}">1D: ${fmtPct(wLdr.day_chg_pct)}</span>
+                        ${wLdr.symbol ? `<button class="btn btn-primary btn-xs btn-rs-chart" data-symbol="${escHtml(wLdr.symbol)}"><i class="fa-solid fa-chart-candlestick"></i></button>` : ''}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Rotation Filter & Timeframe Controls -->
+        <div class="rs-rot-controls">
+            <div class="rs-rot-control-row">
+                <div class="rs-ind-sort-pills">
+                    <button class="pill ${win === 'daily' ? 'active' : ''}" data-rotwindow="daily"><i class="fa-solid fa-sun text-green"></i> Daily Move (Moved Up Today)</button>
+                    <button class="pill ${win === 'weekly' ? 'active' : ''}" data-rotwindow="weekly"><i class="fa-solid fa-calendar-week" style="color:#c084fc;"></i> Weekly Basis (1W Rotation)</button>
+                    <button class="pill ${win === 'both' ? 'active' : ''}" data-rotwindow="both"><i class="fa-solid fa-layer-group text-cyan"></i> Daily + Weekly Sync</button>
+                </div>
+                <div class="rs-ind-sort-pills">
+                    <button class="pill ${gainersOnly ? 'active' : ''}" id="btn-rot-gainers-toggle">
+                        <i class="fa-solid ${gainersOnly ? 'fa-arrow-trend-up text-green' : 'fa-list'}"></i>
+                        ${gainersOnly ? (win === 'weekly' ? 'Showing Weekly Gainers Only (1W > 0%)' : 'Showing Up-Today Movers Only (1D > 0%)') : 'Showing All Stocks in Sector'}
+                    </button>
+                </div>
+            </div>
+            <div class="rs-rot-control-row">
+                <div style="font-size:0.84rem; color:var(--text-primary);">
+                    <i class="fa-solid fa-arrows-spin text-green"></i> <strong>${sectors.length} Sectors Tracked</strong>
+                    <span style="color:var(--text-muted); margin-left:0.35rem;">(${win === 'weekly' ? 'Ranked by Weekly Sector Rotation' : (win === 'both' ? 'Ranked by Daily + Weekly Alignment' : 'Ranked by Today\'s Sector Move & Breadth')})</span>
+                </div>
+                <div class="rs-ind-sort-pills">
+                    <button class="pill ${sortMode === 'score' ? 'active' : ''}" data-rotsort="score">Rotation Score</button>
+                    <button class="pill ${sortMode === 'breadth' ? 'active' : ''}" data-rotsort="breadth">Gainer Breadth (%)</button>
+                    <button class="pill ${sortMode === 'move' ? 'active' : ''}" data-rotsort="move">Avg % Move</button>
+                    <button class="pill ${sortMode === 'alpha' ? 'active' : ''}" data-rotsort="alpha">Alpha vs Nifty</button>
+                </div>
+            </div>
+        </div>
+    `;
+
+    // Render each sector card
+    const cardsHtml = sectors.map((sec, idx) => {
+        const allStocks = [...(sec.stocks || [])];
+        let visibleStocks = allStocks;
+        if (gainersOnly) {
+            if (win === 'weekly') {
+                visibleStocks = allStocks.filter(st => st.week_chg_pct > 0);
+            } else if (win === 'both') {
+                visibleStocks = allStocks.filter(st => st.day_chg_pct > 0 || st.week_chg_pct > 0);
+            } else {
+                visibleStocks = allStocks.filter(st => st.day_chg_pct > 0);
+            }
+        }
+        // Sort rows inside sector by active window
+        visibleStocks.sort((a, b) => {
+            if (win === 'weekly') return (b.week_chg_pct - a.week_chg_pct) || (b.day_chg_pct - a.day_chg_pct);
+            if (win === 'both') return ((b.day_chg_pct + b.week_chg_pct * 0.4) - (a.day_chg_pct + a.week_chg_pct * 0.4));
+            return (b.day_chg_pct - a.day_chg_pct) || (b.volume_ratio - a.volume_ratio);
+        });
+
+        // In "Gainers Only" daily/weekly mode, hide sectors that have 0 movers for that window unless searched
+        if (gainersOnly && visibleStocks.length === 0 && !state.searchQuery) {
+            return '';
+        }
+
+        const dl = sec.daily_leader || {};
+        const wl = sec.weekly_leader || {};
+        const nm = sec.next_mover;
+
+        return `
+            <div class="rs-industry-card ${idx === 0 ? 'rs-industry-top' : ''}">
+                <div class="rs-ind-card-header">
+                    <div class="rs-ind-title-group">
+                        <span class="rs-ind-rank">#${idx + 1}</span>
+                        <div>
+                            <h3 class="rs-ind-name">${escHtml(sec.sector)}</h3>
+                            <div class="rs-ind-substats">
+                                <span class="badge ${sec.up_today_count > 0 ? 'badge-success' : 'badge-neutral'}" style="font-size:0.7rem;">
+                                    Today: ${sec.up_today_count}/${sec.total_stocks} Up (${sec.up_today_breadth_pct}%) &bull; Avg ${fmtPct(sec.avg_day_all)}
+                                </span>
+                                <span class="badge ${sec.up_week_count > 0 ? 'badge-purple' : 'badge-neutral'}" style="font-size:0.7rem;">
+                                    Weekly: ${sec.up_week_count}/${sec.total_stocks} Up (${sec.up_week_breadth_pct}%) &bull; Avg ${fmtPct(sec.avg_week_all)}
+                                </span>
+                                <span>1D Alpha vs Nifty: <strong class="${clsPct(sec.day_alpha_vs_nifty)}">${fmtPct(sec.day_alpha_vs_nifty)}</strong></span>
+                                <span>1W Alpha vs Nifty: <strong class="${clsPct(sec.week_alpha_vs_nifty)}">${fmtPct(sec.week_alpha_vs_nifty)}</strong></span>
+                                <span>Avg RS: <strong class="text-cyan">${sec.avg_rs_rating}</strong></span>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="btn btn-secondary btn-sm btn-filter-rot-sector" data-sector="${escHtml(sec.sector)}">
+                        <i class="fa-solid fa-filter"></i> Show All ${sec.total_stocks} Cards
+                    </button>
+                </div>
+
+                <!-- Daily Leader, Weekly Leader & Coiled "Ready to Move" Peer -->
+                <div class="rs-rot-leaders-grid">
+                    <div class="rs-rot-leader-pill rot-pill-daily">
+                        <div class="rs-rot-leader-head">
+                            <span class="badge badge-success" style="font-size:0.65rem;"><i class="fa-solid fa-bolt"></i> TODAY'S LEADER</span>
+                            <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(dl.symbol)}"><i class="fa-solid fa-chart-line"></i></button>
+                        </div>
+                        <div><strong style="color:#fff; font-family:var(--font-mono);">${escHtml(dl.symbol || '--')}</strong> <small style="color:var(--text-muted);">${escHtml(dl.name || '')}</small></div>
+                        <div class="rs-rot-leader-stats">
+                            <span>1D: <strong class="${clsPct(dl.day_chg_pct)}">${fmtPct(dl.day_chg_pct)}</strong></span>
+                            <span>1W: <strong class="${clsPct(dl.week_chg_pct)}">${fmtPct(dl.week_chg_pct)}</strong></span>
+                            <span>Vol: <strong>${dl.volume_ratio || 1}x</strong></span>
+                            <span>RS: <strong class="text-cyan">${dl.rs_rating || '--'}</strong></span>
+                        </div>
+                    </div>
+
+                    <div class="rs-rot-leader-pill rot-pill-weekly">
+                        <div class="rs-rot-leader-head">
+                            <span class="badge badge-purple" style="font-size:0.65rem;"><i class="fa-solid fa-crown"></i> WEEKLY LEADER</span>
+                            <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(wl.symbol)}"><i class="fa-solid fa-chart-line"></i></button>
+                        </div>
+                        <div><strong style="color:#fff; font-family:var(--font-mono);">${escHtml(wl.symbol || '--')}</strong> <small style="color:var(--text-muted);">${escHtml(wl.name || '')}</small></div>
+                        <div class="rs-rot-leader-stats">
+                            <span>1W: <strong class="${clsPct(wl.week_chg_pct)}">${fmtPct(wl.week_chg_pct)}</strong></span>
+                            <span>1D: <strong class="${clsPct(wl.day_chg_pct)}">${fmtPct(wl.day_chg_pct)}</strong></span>
+                            <span>1M: <strong class="${clsPct(wl.roc20)}">${fmtPct(wl.roc20)}</strong></span>
+                            <span>RS: <strong class="text-cyan">${wl.rs_rating || '--'}</strong></span>
+                        </div>
+                    </div>
+
+                    ${nm ? `
+                        <div class="rs-rot-leader-pill rot-pill-next">
+                            <div class="rs-rot-leader-head">
+                                <span class="badge badge-warning" style="font-size:0.65rem;"><i class="fa-solid fa-crosshairs"></i> WATCH NEXT (COILED)</span>
+                                <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(nm.symbol)}"><i class="fa-solid fa-chart-line"></i></button>
+                            </div>
+                            <div><strong style="color:#fff; font-family:var(--font-mono);">${escHtml(nm.symbol)}</strong> <small style="color:var(--text-muted);">${escHtml(nm.name || '')}</small></div>
+                            <div class="rs-rot-leader-stats">
+                                <span>RS: <strong class="text-gold">${nm.rs_rating}</strong></span>
+                                <span>1D: <strong class="${clsPct(nm.day_chg_pct)}">${fmtPct(nm.day_chg_pct)}</strong></span>
+                                <span>1W: <strong class="${clsPct(nm.week_chg_pct)}">${fmtPct(nm.week_chg_pct)}</strong></span>
+                                <span>52W Gap: <strong>${nm.pct_from_52w_high}%</strong></span>
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>
+
+                <!-- Grouped Sector Stocks Table -->
+                <div class="rs-ind-table-wrap">
+                    <table class="rs-ind-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Stock</th>
+                                <th>CMP (₹)</th>
+                                <th>Daily (1D %)</th>
+                                <th>Weekly (1W %)</th>
+                                <th>1M %</th>
+                                <th>Vol Ratio</th>
+                                <th>RS</th>
+                                <th>52W Gap</th>
+                                <th>Rotation Role</th>
+                                <th>Chart</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${visibleStocks.length === 0 ? `
+                                <tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:0.75rem;">No positive movers in this window. Toggle "Showing All Stocks in Sector" to view consolidating peers.</td></tr>
+                            ` : visibleStocks.map((st, sIdx) => `
+                                <tr class="${st.rotation_role === 'TODAY LEADER' || st.rotation_role === 'WEEKLY LEADER' ? 'rs-row-leader' : ''}">
+                                    <td>${sIdx + 1}</td>
+                                    <td><strong>${escHtml(st.symbol)}</strong> <small class="rs-row-name">${escHtml(st.name)}</small></td>
+                                    <td>₹${Number(st.current_price || 0).toLocaleString('en-IN')}</td>
+                                    <td class="${clsPct(st.day_chg_pct)}"><strong>${fmtPct(st.day_chg_pct)}</strong></td>
+                                    <td class="${clsPct(st.week_chg_pct)}"><strong>${fmtPct(st.week_chg_pct)}</strong></td>
+                                    <td class="${clsPct(st.roc20)}">${fmtPct(st.roc20)}</td>
+                                    <td><strong class="${st.volume_ratio >= 1.5 ? 'text-gold' : ''}">${st.volume_ratio}x</strong></td>
+                                    <td><span class="badge badge-success" style="font-size:0.68rem;">${st.rs_rating}</span></td>
+                                    <td>${st.pct_from_52w_high}%</td>
+                                    <td>${roleBadgeHtml(st.rotation_role)}</td>
+                                    <td>
+                                        <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(st.symbol)}">
+                                            <i class="fa-solid fa-chart-line"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    }).filter(Boolean).join('');
+
+    if (!cardsHtml) {
+        html += `
+            <div class="empty-container" style="margin-top:1rem;">
+                <i class="fa-solid fa-filter-circle-xmark empty-icon text-amber"></i>
+                <div class="empty-title">No Sectors Matched Current Filter</div>
+                <div class="empty-desc">Try toggling "Showing All Stocks in Sector" or switching between Daily and Weekly Rotation above.</div>
+            </div>
+        `;
+    } else {
+        html += cardsHtml;
+    }
+
+    el.signalsContainer.innerHTML = html;
+
+    // Bind interactive rotation controls
+    el.signalsContainer.querySelectorAll('[data-rotwindow]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.rotationWindow = btn.dataset.rotwindow;
+            renderSectorRotation();
+        });
+    });
+
+    const toggleBtn = document.getElementById('btn-rot-gainers-toggle');
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+            state.rotationGainersOnly = !state.rotationGainersOnly;
+            renderSectorRotation();
+        });
+    }
+
+    el.signalsContainer.querySelectorAll('[data-rotsort]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.rotationSortBy = btn.dataset.rotsort;
+            renderSectorRotation();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-filter-rot-sector').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sec = btn.dataset.sector || '';
+            state.activeTab = 'core';
+            el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
+            if (el.inputSearch) {
+                el.inputSearch.value = sec;
+                state.searchQuery = sec.toLowerCase();
+            }
+            renderSignals();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-rs-chart').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = btn.dataset.symbol;
+            const match = state.signals.find(x => x.symbol === sym) || sym;
+            openChartModal(match);
+        });
+    });
+}
+
+// Render Dan Zanger Breakout Lab (Ready to Move, Active Breakouts, Tight Risk & Playbook)
+function renderZangerSection() {
+    const zData = state.zangerData || {};
+    const regime = zData.market_regime || {};
+    const playbook = zData.playbook || {};
+    const marketNews = zData.market_news || [];
+    const topSectors = zData.top_zanger_sectors || [];
+    let allSignals = [...(state.signals || [])];
+
+    el.emptyState.classList.add('hidden');
+
+    const regimeHtml = `
+        <div class="zanger-top-suite">
+            <div class="zanger-regime-bar">
+                <div class="zanger-regime-left">
+                    <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                        <span class="badge ${regime.badge || 'badge-warning'}"><i class="fa-solid fa-gauge-high"></i> MARKET REGIME: ${escHtml(regime.status || 'LOADING...')}</span>
+                        ${regime.nifty_close ? `<span style="font-family:var(--font-mono); font-size:0.82rem; color:#fff;">NIFTY 50: <strong>₹${Number(regime.nifty_close).toLocaleString('en-IN')}</strong> (${regime.nifty_1d_pct >= 0 ? '+' : ''}${regime.nifty_1d_pct}%) &bull; 21 EMA: ₹${Number(regime.nifty_ema21 || 0).toLocaleString('en-IN')} &bull; 50 DMA: ₹${Number(regime.nifty_dma50 || 0).toLocaleString('en-IN')}</span>` : ''}
+                    </div>
+                    <div class="zanger-regime-guide">
+                        <i class="fa-solid fa-shield-halved text-gold"></i> <strong>Beginner Guardrail:</strong> ${escHtml(regime.beginner_guidance || 'Never risk more than 1% of your total account capital on any single trade.')}
+                    </div>
+                </div>
+                ${topSectors.length ? `
+                    <div style="display:flex; flex-wrap:wrap; gap:0.35rem; align-items:center;">
+                        <span style="font-size:0.74rem; color:var(--text-muted); font-weight:700;">HOT SECTORS:</span>
+                        ${topSectors.slice(0, 4).map(sc => `<span class="badge badge-cyan" style="font-size:0.68rem;">${escHtml(sc.sector)} (${sc.count})</span>`).join('')}
+                    </div>
+                ` : ''}
+            </div>
+    `;
+
+    // Playbook & News Sub-Tab
+    if (state.activeTab === 'zanger_playbook') {
+        const rules = playbook.golden_rules || [];
+        const patterns = playbook.patterns || [];
+        const html = `
+            ${regimeHtml}
+            </div>
+            <div class="rs-ind-card-header" style="margin-bottom:0.85rem;">
+                <div>
+                    <h2 style="font-size:1.25rem; font-weight:800; color:#fff; margin:0;"><i class="fa-solid fa-trophy text-gold"></i> Dan Zanger's 10 Golden Rules (<em>The Zanger Report</em> / Chartpattern.com)</h2>
+                    <p style="font-size:0.84rem; color:var(--text-secondary); margin:0.25rem 0 0;">${escHtml(playbook.overview || '')}</p>
+                </div>
+            </div>
+
+            <div class="zanger-playbook-grid">
+                ${rules.map(r => `
+                    <div class="zanger-rule-card">
+                        <div class="zanger-rule-num">Golden Rule #${r.num}</div>
+                        <div class="zanger-rule-title">${escHtml(r.title)}</div>
+                        <div style="font-size:0.82rem; color:var(--text-secondary); line-height:1.45;">${escHtml(r.rule)}</div>
+                        <div class="zanger-rule-guard"><i class="fa-solid fa-shield-check"></i> <strong>App Guardrail:</strong> ${escHtml(r.error_guard)}</div>
+                    </div>
+                `).join('')}
+            </div>
+
+            <h3 style="font-size:1.05rem; font-weight:800; color:#fff; margin:1.1rem 0 0.65rem;"><i class="fa-solid fa-shapes text-cyan"></i> 5 Core Chart Patterns Detected Automatically</h3>
+            <div class="zanger-playbook-grid">
+                ${patterns.map(p => `
+                    <div class="zanger-rule-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <strong style="color:#fff; font-size:0.95rem;">${escHtml(p.name)}</strong>
+                            <span class="badge badge-cyan" style="font-size:0.65rem;">${escHtml(p.win_profile)}</span>
+                        </div>
+                        <div style="font-size:0.8rem; color:var(--text-secondary); line-height:1.45;">${escHtml(p.description)}</div>
+                        <div style="font-size:0.77rem; color:#34d399;"><strong>Exact Trigger:</strong> ${escHtml(p.trigger)}</div>
+                    </div>
+                `).join('')}
+            </div>
+
+            <h3 style="font-size:1.05rem; font-weight:800; color:#fff; margin:1.1rem 0 0.65rem;"><i class="fa-solid fa-newspaper text-green"></i> Verified Indian Market &amp; Breakout Sector News</h3>
+            <div class="zanger-playbook-grid">
+                ${marketNews.length === 0 ? `<div class="zanger-rule-card"><span style="color:var(--text-muted);">No recent market news cached right now. Click Refresh Scan to fetch latest headlines.</span></div>` : marketNews.map(n => `
+                    <div class="zanger-rule-card">
+                        <div style="font-size:0.72rem; color:var(--text-muted);">${escHtml(n.source)} &bull; ${escHtml(n.date)}</div>
+                        <div style="font-size:0.86rem; font-weight:700; color:#fff; line-height:1.4;">${escHtml(n.title)}</div>
+                        ${n.link ? `<a href="${escHtml(n.link)}" target="_blank" rel="noopener" style="font-size:0.76rem; color:var(--accent-cyan); font-weight:700;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Read Verified Source</a>` : ''}
+                    </div>
+                `).join('')}
+            </div>
+        `;
+        el.signalsContainer.innerHTML = html;
+        return;
+    }
+
+    // Filter by Zanger Sub-Tab
+    let filtered = allSignals;
+    if (state.activeTab === 'zanger_ready') {
+        filtered = filtered.filter(s => s.zanger_stage === 'READY_TO_MOVE');
+    } else if (state.activeTab === 'zanger_breakout') {
+        filtered = filtered.filter(s => s.zanger_stage === 'BREAKOUT_NOW');
+    }
+
+    // Filter by Pattern Pill
+    if (state.zangerPatternFilter && state.zangerPatternFilter !== 'ALL') {
+        filtered = filtered.filter(s => s.pattern_code === state.zangerPatternFilter);
+    }
+
+    // Search Filter
+    if (state.searchQuery) {
+        filtered = filtered.filter(s =>
+            (s.symbol || '').toLowerCase().includes(state.searchQuery) ||
+            (s.name || '').toLowerCase().includes(state.searchQuery) ||
+            (s.sector || '').toLowerCase().includes(state.searchQuery) ||
+            (s.pattern || '').toLowerCase().includes(state.searchQuery)
+        );
+    }
+
+    // Sort Order
+    if (state.sortBy === 'pivot_near') {
+        filtered.sort((a, b) => Math.abs(parseFloat(a.pct_from_pivot) || 99) - Math.abs(parseFloat(b.pct_from_pivot) || 99));
+    } else if (state.sortBy === 'day_chg_desc') {
+        filtered.sort((a, b) => (parseFloat(b.day_chg_pct) || -999) - (parseFloat(a.day_chg_pct) || -999));
+    } else if (state.sortBy === 'week_chg_desc') {
+        filtered.sort((a, b) => (parseFloat(b.week_chg_pct) || -999) - (parseFloat(a.week_chg_pct) || -999));
+    } else if (state.sortBy === 'rs_desc') {
+        filtered.sort((a, b) => (parseFloat(b.rs_rating) || 0) - (parseFloat(a.rs_rating) || 0));
+    } else {
+        filtered.sort((a, b) => (parseFloat(b.zanger_score) || 0) - (parseFloat(a.zanger_score) || 0));
+    }
+
+    const patCounts = { ALL: allSignals.length };
+    allSignals.forEach(s => {
+        if (s.pattern_code) patCounts[s.pattern_code] = (patCounts[s.pattern_code] || 0) + 1;
+    });
+
+    const cap = Math.max(5000, Number(state.zangerCapital || 100000));
+    const rPct = Math.max(0.25, Math.min(3.0, Number(state.zangerRiskPct || 1.0)));
+    const maxRiskRupees = Math.round(cap * (rPct / 100.0));
+
+    let html = `
+        ${regimeHtml}
+            <!-- Beginner Error-Proof Risk & Position Sizing Bar -->
+            <div class="zanger-sizer-bar">
+                <div class="zanger-sizer-inputs">
+                    <label for="zanger-cap-input"><i class="fa-solid fa-wallet text-green"></i> Your Capital (₹):</label>
+                    <input type="number" id="zanger-cap-input" min="5000" step="5000" value="${cap}">
+                    <span style="font-size:0.78rem; font-weight:700; color:var(--text-secondary);">Risk / Trade:</span>
+                    <div class="rs-ind-sort-pills">
+                        <button class="pill z-risk-pill ${rPct === 0.5 ? 'active' : ''}" data-zrisk="0.5">0.5% (Ultra-Safe)</button>
+                        <button class="pill z-risk-pill ${rPct === 1.0 ? 'active' : ''}" data-zrisk="1.0">1.0% (Standard)</button>
+                        <button class="pill z-risk-pill ${rPct === 1.5 ? 'active' : ''}" data-zrisk="1.5">1.5% (Pro)</button>
+                    </div>
+                </div>
+                <div style="font-size:0.82rem; color:var(--text-primary);">
+                    Max Loss Guardrail: <strong class="text-gold">₹${maxRiskRupees.toLocaleString('en-IN')} / trade</strong> (${rPct}% of ₹${cap.toLocaleString('en-IN')})
+                </div>
+            </div>
+
+            <!-- Pattern Filter Bar -->
+            <div class="zanger-pattern-pills">
+                <button class="pill ${state.zangerPatternFilter === 'ALL' ? 'active' : ''}" data-zpat="ALL">All Bases (${patCounts.ALL || 0})</button>
+                <button class="pill ${state.zangerPatternFilter === 'HTF' ? 'active' : ''}" data-zpat="HTF">High Tight Flag (${patCounts.HTF || 0})</button>
+                <button class="pill ${state.zangerPatternFilter === 'CUP_HANDLE' ? 'active' : ''}" data-zpat="CUP_HANDLE">Cup &amp; Handle (${patCounts.CUP_HANDLE || 0})</button>
+                <button class="pill ${state.zangerPatternFilter === 'ASC_TRI' ? 'active' : ''}" data-zpat="ASC_TRI">Ascending Triangle (${patCounts.ASC_TRI || 0})</button>
+                <button class="pill ${state.zangerPatternFilter === 'FLAT_BASE' ? 'active' : ''}" data-zpat="FLAT_BASE">Flat Base (${patCounts.FLAT_BASE || 0})</button>
+                <button class="pill ${state.zangerPatternFilter === 'BULL_FLAG' ? 'active' : ''}" data-zpat="BULL_FLAG">Bull Flag / Wedge (${patCounts.BULL_FLAG || 0})</button>
+            </div>
+        </div>
+    `;
+
+    if (filtered.length === 0) {
+        html += `
+            <div class="empty-container">
+                <i class="fa-solid fa-crosshairs empty-icon text-cyan"></i>
+                <div class="empty-title">${state.activeTab === 'zanger_breakout' ? 'No Fresh Breakouts Triggered Right Now' : 'No Matching Zanger Setups Found'}</div>
+                <div class="empty-desc">${state.activeTab === 'zanger_breakout' ? 'Check the "Ready to Move (Coiled)" tab for stocks sitting tightly right below their breakout pivots!' : 'Try clearing your search or switching pattern filters above.'}</div>
+            </div>
+        `;
+    } else {
+        html += filtered.map(s => {
+            const entry = Number(s.entry_price || s.pivot_price || s.current_price || 1);
+            const sl = Number(s.stop_loss || entry * 0.95);
+            const riskPerShare = Math.max(entry - sl, entry * 0.02);
+            const shares = Math.max(0, Math.floor(maxRiskRupees / riskPerShare));
+            const capRequired = Math.round(shares * entry);
+            const capPct = ((capRequired / cap) * 100).toFixed(1);
+            const actualLoss = Math.round(shares * riskPerShare);
+
+            const cardTone = s.zanger_stage === 'BREAKOUT_NOW'
+                ? 'zanger-card-breakout'
+                : (s.zanger_stage === 'READY_TO_MOVE' ? 'zanger-card-ready' : 'zanger-card-overext');
+
+            const ch = s.zanger_checklist || {};
+            const checkItems = [
+                ['Pattern Base', ch.pattern_formed],
+                ['Vol Dry-Up', ch.volume_dryup],
+                ['Tight Coil', ch.tight_coil],
+                ['Near 52W High', ch.near_52w_high],
+                ['Stage-2 Trend', ch.stage2_uptrend],
+                ['Strong RS', ch.strong_rs],
+                ['Risk <= 6%', ch.tight_risk]
+            ];
+
+            return `
+                <div class="zanger-card ${cardTone}">
+                    <div class="card-header">
+                        <div class="stock-identity">
+                            <div class="stock-title-row">
+                                <span class="stock-symbol">${escHtml(s.symbol)}</span>
+                                <span class="badge ${s.verdict_badge || 'badge-cyan'}">${escHtml(s.stage_label)}</span>
+                                <span class="badge badge-warning" style="font-size:0.7rem;"><i class="fa-solid fa-shapes"></i> ${escHtml(s.pattern)}</span>
+                                <span class="badge badge-purple" style="font-size:0.7rem;">Zanger ${s.confidence_score}/7</span>
+                            </div>
+                            <div class="stock-meta">
+                                <span>${escHtml(s.name)}</span>
+                                <span>&bull;</span>
+                                <span class="text-cyan">${escHtml(s.sector)}</span>
+                                <span>&bull;</span>
+                                <span>RS Rating: <strong class="text-green">${s.rs_rating || '--'}</strong></span>
+                                <span>&bull;</span>
+                                <span>1D: <strong class="${s.day_chg_pct >= 0 ? 'text-green' : 'text-red'}">${s.day_chg_pct >= 0 ? '+' : ''}${s.day_chg_pct}%</strong></span>
+                                <span>&bull;</span>
+                                <span>1W: <strong class="${s.week_chg_pct >= 0 ? 'text-green' : 'text-red'}">${s.week_chg_pct >= 0 ? '+' : ''}${s.week_chg_pct}%</strong></span>
+                            </div>
+                        </div>
+                        <div class="price-display">
+                            <div class="current-price">₹${Number(s.current_price || 0).toLocaleString('en-IN')}</div>
+                            <div class="price-diff ${s.pct_from_pivot >= 0 ? 'text-green' : 'text-cyan'}">
+                                ${s.pct_from_pivot >= 0 ? '+' : ''}${s.pct_from_pivot}% vs Pivot ₹${Number(s.pivot_price).toLocaleString('en-IN')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="font-size:0.82rem; color:var(--text-secondary);">
+                        <i class="fa-solid fa-chart-area text-cyan"></i> <strong>Base Structure:</strong> ${escHtml(s.pattern_desc)}
+                        &nbsp;&bull;&nbsp; Base Vol Dry-Up: <strong>${s.vol_dryup_ratio}x</strong> &nbsp;&bull;&nbsp; Today Vol Pace: <strong class="${s.volume_ratio >= 1.35 ? 'text-gold' : ''}">${s.volume_ratio}x 30D Avg</strong>
+                    </div>
+
+                    <!-- Pivot, Max Chase Cap, Hard SL & Multi-Target Ladder -->
+                    <div class="zanger-levels-grid">
+                        <div class="zanger-level-box z-pivot">
+                            <div class="z-lbl">Breakout Pivot</div>
+                            <div class="z-val text-cyan">₹${Number(s.pivot_price).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">Max Buy (+5%): ₹${Number(s.max_buy_price).toLocaleString('en-IN')}</div>
+                        </div>
+                        <div class="zanger-level-box z-sl">
+                            <div class="z-lbl">${s.zanger_stage === 'READY_TO_MOVE' ? 'Hard SL (On Breakout)' : 'Hard Stop-Loss'}</div>
+                            <div class="z-val text-red">₹${Number(s.stop_loss).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">Max Risk: -${s.risk_pct}% from ₹${Number(entry).toLocaleString('en-IN')}</div>
+                        </div>
+                        <div class="zanger-level-box z-target">
+                            <div class="z-lbl">T1 (+15% Trim 30%)</div>
+                            <div class="z-val text-green">₹${Number(s.target1).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">1:${s.rr_t1} RR &bull; Move SL to Cost</div>
+                        </div>
+                        <div class="zanger-level-box z-target">
+                            <div class="z-lbl">T2 (+25% Trim 30%)</div>
+                            <div class="z-val text-green">₹${Number(s.target2).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">1:${s.rr_t2} RR &bull; Lock Gains</div>
+                        </div>
+                        <div class="zanger-level-box z-target">
+                            <div class="z-lbl">T3 (+40% Runner)</div>
+                            <div class="z-val" style="color:#c084fc;">₹${Number(s.target3).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">Trail: 10 EMA ₹${Number(s.ema10).toLocaleString('en-IN')}</div>
+                        </div>
+                    </div>
+
+                    <!-- Beginner Error-Proof Position Sizing Strip -->
+                    <div class="zanger-sizing-strip">
+                        <div>
+                            <i class="fa-solid fa-shield-halved text-green"></i>
+                            <strong>Beginner Safe Sizing:</strong>
+                            ${s.is_actionable
+                                ? `Buy Max <strong class="text-gold" style="font-family:var(--font-mono);">${shares} Shares</strong> at ~₹${Number(entry).toLocaleString('en-IN')} (Capital: <strong>₹${capRequired.toLocaleString('en-IN')}</strong> / ${capPct}% of account)`
+                                : `<strong class="text-amber">DO NOT BUY NOW</strong> — Already +${s.pct_from_pivot}% above pivot (violates +5% Zanger rule)`}
+                        </div>
+                        <div style="font-family:var(--font-mono); font-size:0.78rem; color:var(--text-secondary);">
+                            Guaranteed Max Loss if SL Hits: <strong class="text-red">₹${actualLoss.toLocaleString('en-IN')}</strong>
+                        </div>
+                    </div>
+
+                    <!-- 7-Point Zanger Checklist -->
+                    <div class="zanger-checks-row">
+                        ${checkItems.map(([lbl, ok]) => `<span class="zanger-check-chip ${ok ? 'pass' : ''}"><i class="fa-solid ${ok ? 'fa-check' : 'fa-minus'}"></i> ${lbl}</span>`).join('')}
+                    </div>
+
+                    <!-- Step-by-Step Guide for Non-Traders -->
+                    <details class="zanger-beginner-box" ${s.zanger_stage === 'BREAKOUT_NOW' ? 'open' : ''}>
+                        <summary><i class="fa-solid fa-graduation-cap"></i> Step-by-Step Execution Guide (Low-Error Beginner Rules)</summary>
+                        <ul class="zanger-beginner-list">
+                            ${(s.beginner_steps || []).map(st => `<li>${escHtml(st)}</li>`).join('')}
+                        </ul>
+                    </details>
+
+                    <div class="zanger-intel-slot" id="zanger-intel-${escHtml(s.symbol)}"></div>
+
+                    <div class="card-actions-row">
+                        <div class="card-extra-pills">
+                            <span>30D Avg Vol: <strong>${Number(s.avg_volume_30d || 0).toLocaleString('en-IN')}</strong></span>
+                            <span>&bull;</span>
+                            <span>52W Gap: <strong>${s.pct_from_52w_high}%</strong></span>
+                            <span>&bull;</span>
+                            <span>RSI: <strong>${s.rsi14}</strong></span>
+                            ${s.sl_dan_zanger_found ? `<span>&bull;</span><span>Prev Candle Low SL: <strong>₹${Number(s.sl_dan_zanger).toLocaleString('en-IN')}</strong></span>` : ''}
+                        </div>
+                        <div class="card-btn-group">
+                            <button class="btn btn-secondary btn-sm btn-zanger-intel" data-symbol="${escHtml(s.symbol)}" data-name="${escHtml(s.name)}">
+                                <i class="fa-solid fa-newspaper text-cyan"></i> Verified News &amp; Filings
+                            </button>
+                            <button class="btn btn-secondary btn-sm btn-rs-chart" data-symbol="${escHtml(s.symbol)}">
+                                <i class="fa-solid fa-chart-candlestick"></i> View Chart
+                            </button>
+                            <button class="btn btn-primary btn-sm btn-calc"
+                                data-symbol="${escHtml(s.symbol)}"
+                                data-price="${entry}"
+                                data-sl="${s.stop_loss}"
+                                data-t1="${s.target1}">
+                                <i class="fa-solid fa-calculator"></i> Custom Sizing
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    el.signalsContainer.innerHTML = html;
+
+    // Bind Sizing & Filter Events
+    const capInp = document.getElementById('zanger-cap-input');
+    if (capInp) {
+        capInp.addEventListener('change', (e) => {
+            const val = parseFloat(e.target.value);
+            if (!isNaN(val) && val >= 5000) {
+                state.zangerCapital = val;
+                renderZangerSection();
+            }
+        });
+    }
+
+    el.signalsContainer.querySelectorAll('.z-risk-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.zangerRiskPct = parseFloat(btn.dataset.zrisk) || 1.0;
+            renderZangerSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('[data-zpat]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.zangerPatternFilter = btn.dataset.zpat || 'ALL';
+            renderZangerSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-zanger-intel').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const sym = btn.dataset.symbol;
+            const nm = btn.dataset.name || '';
+            const slot = document.getElementById(`zanger-intel-${sym}`);
+            if (!slot) return;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading NSE &amp; News...';
+            try {
+                const resp = await fetch(`/api/stock/${encodeURIComponent(sym)}/intelligence?name=${encodeURIComponent(nm)}`);
+                const intel = await resp.json();
+                slot.innerHTML = renderStockIntelligencePanel(intel, sym) || '<div class="intel-empty">No recent verified filings or news available.</div>';
+            } catch (e) {
+                slot.innerHTML = '<div class="intel-empty">Unable to load verified news right now.</div>';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-newspaper text-cyan"></i> Verified News &amp; Filings';
+            }
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-rs-chart').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = btn.dataset.symbol;
+            const match = state.signals.find(x => x.symbol === sym) || sym;
+            openChartModal(match);
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-calc').forEach(btn => {
+        btn.addEventListener('click', () => {
+            openCalcModal(btn.dataset.symbol, btn.dataset.price, btn.dataset.sl, btn.dataset.t1);
+        });
+    });
+}
+
 // Create a Single Signal Card Component
 function createSignalCard(s) {
     const card = document.createElement('div');
@@ -906,6 +1812,7 @@ function createSignalCard(s) {
                     <span style="color:var(--accent-gold); font-weight:700;"><i class="fa-solid fa-shield-halved"></i> 5% Rule SL:</span>
                     <strong style="color:#fff;">₹${(s.sl_5pct || (s.current_price * 0.95)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                 </div>
+                ${renderDanZangerSlLine(s)}
             </div>
             <div class="m-item">
                 <span class="m-label">Target 1 (1:1.5)</span>
@@ -973,6 +1880,8 @@ function createSignalCard(s) {
                 <span>&bull;</span>
                 <span>RSI: <strong>${s.rsi14 !== undefined ? s.rsi14 : (s.daily_rsi || '--')}</strong></span>
                 ${s.rs_rating !== undefined ? `<span>&bull;</span><span>RS Rating: <strong class="text-green">${s.rs_rating}</strong></span>` : ''}
+                ${s.day_chg_pct !== undefined ? `<span>&bull;</span><span>1D: <strong class="${s.day_chg_pct >= 0 ? 'text-green' : 'text-red'}">${s.day_chg_pct > 0 ? '+' : ''}${s.day_chg_pct}%</strong></span>` : ''}
+                ${s.week_chg_pct !== undefined ? `<span>&bull;</span><span>1W: <strong class="${s.week_chg_pct >= 0 ? 'text-green' : 'text-red'}">${s.week_chg_pct > 0 ? '+' : ''}${s.week_chg_pct}%</strong></span>` : ''}
                 ${s.rs_composite !== undefined ? `<span>&bull;</span><span>RS Score: <strong class="text-cyan">${s.rs_composite > 0 ? '+' : ''}${s.rs_composite}</strong></span>` : ''}
                 ${s.roc60 !== undefined ? `<span>&bull;</span><span>3M: <strong class="${s.roc60 >= 0 ? 'text-green' : 'text-red'}">${s.roc60 > 0 ? '+' : ''}${s.roc60}%</strong></span>` : ''}
                 ${s.rs_vs_nifty_3m !== undefined ? `<span>&bull;</span><span>vs Nifty: <strong class="${s.rs_vs_nifty_3m >= 0 ? 'text-cyan' : 'text-red'}">${s.rs_vs_nifty_3m > 0 ? '+' : ''}${s.rs_vs_nifty_3m}%</strong></span>` : ''}
@@ -1369,16 +2278,53 @@ function renderCandlestickChart(chartData, signalInfo) {
     }
 }
 
+function getActivePortfolioRiskSettings() {
+    const activeP = (portfolioState.allPortfolios || []).find(p => p.id === portfolioState.activePortfolioId);
+    const capital = parseFloat(activeP?.total_capital ?? portfolioState.summary?.total_capital ?? 500000) || 500000;
+    const riskPct = parseFloat(activeP?.max_risk_per_trade_pct ?? portfolioState.summary?.max_risk_per_trade_pct ?? 1.0) || 1.0;
+    return { capital, riskPct };
+}
+
 // Open Position Sizing Calculator Modal
-function openCalcModal(symbol, price, sl, t1) {
-    el.calcSymbol.value = symbol;
-    el.calcEntryPrice.value = parseFloat(price).toFixed(2);
-    el.calcStopLoss.value = parseFloat(sl).toFixed(2);
-    el.calcTarget1.value = parseFloat(t1 || (parseFloat(price) * 1.03)).toFixed(2);
+function openCalcModal(symbol = '', price = '', sl = '', t1 = '', customCapital = null, customRiskPct = null) {
+    el.calcSymbol.value = (symbol || '').toUpperCase().trim();
+
+    if (customCapital !== null && !isNaN(parseFloat(customCapital)) && parseFloat(customCapital) > 0) {
+        el.calcCapital.value = parseFloat(customCapital);
+    }
+    if (customRiskPct !== null && !isNaN(parseFloat(customRiskPct)) && parseFloat(customRiskPct) > 0) {
+        el.calcRiskPct.value = parseFloat(customRiskPct);
+    }
+
+    const activeRiskVal = parseFloat(el.calcRiskPct.value);
+    document.querySelectorAll('.calc-risk-pill').forEach(pill => {
+        pill.classList.toggle('active', Math.abs(parseFloat(pill.dataset.risk) - activeRiskVal) < 0.001);
+    });
+
+    const pNum = parseFloat(price);
+    const slNum = parseFloat(sl);
+    const t1Num = parseFloat(t1);
+
+    el.calcEntryPrice.value = (!isNaN(pNum) && pNum > 0) ? pNum.toFixed(2) : '';
+    el.calcStopLoss.value = (!isNaN(slNum) && slNum > 0) ? slNum.toFixed(2) : '';
+    if (!isNaN(t1Num) && t1Num > 0) {
+        el.calcTarget1.value = t1Num.toFixed(2);
+    } else if (!isNaN(pNum) && pNum > 0) {
+        el.calcTarget1.value = (pNum * 1.05).toFixed(2);
+    } else {
+        el.calcTarget1.value = '';
+    }
+
     el.calcResults.classList.add('hidden');
     el.calcModal.classList.remove('hidden');
 
-    calculatePositionSizing();
+    if (!isNaN(pNum) && pNum > 0 && !isNaN(slNum) && slNum > 0 && Math.abs(pNum - slNum) > 0) {
+        calculatePositionSizing();
+    } else if (!el.calcSymbol.value) {
+        setTimeout(() => el.calcSymbol.focus(), 50);
+    } else {
+        setTimeout(() => el.calcEntryPrice.focus(), 50);
+    }
 }
 
 // Calculate Position Sizing
@@ -1387,8 +2333,9 @@ async function calculatePositionSizing() {
     const riskPct = parseFloat(el.calcRiskPct.value) || 1.0;
     const entryPrice = parseFloat(el.calcEntryPrice.value) || 0;
     const stopLoss = parseFloat(el.calcStopLoss.value) || 0;
+    const target1 = parseFloat(el.calcTarget1?.value) || 0;
 
-    if (entryPrice <= 0 || stopLoss <= 0) return;
+    if (entryPrice <= 0 || stopLoss <= 0 || Math.abs(entryPrice - stopLoss) <= 0) return;
 
     try {
         const resp = await fetch('/api/calculate_position', {
@@ -1398,7 +2345,8 @@ async function calculatePositionSizing() {
                 capital: capital,
                 risk_pct: riskPct,
                 entry_price: entryPrice,
-                stop_loss: stopLoss
+                stop_loss: stopLoss,
+                target1: target1 > 0 ? target1 : null
             })
         });
 
@@ -1436,7 +2384,8 @@ const portfolioState = {
     pendingConfirmAction: null,
     allPortfolios: [],
     activePortfolioId: 'default',
-    activePortfolioName: 'Main Swing Portfolio'
+    activePortfolioName: 'Main Swing Portfolio',
+    lastQuickAnalysis: null
 };
 
 function escapeHtml(str) {
@@ -1515,6 +2464,16 @@ function initPortfolioManager() {
         btnQuickAnalyze.addEventListener('click', () => {
             runQuickAnalysis();
         });
+    }
+
+    // Position Size Calculator buttons inside Stock Analyzer & Portfolio Manager
+    const btnHeaderPosCalc = document.getElementById('btn-header-pos-calc');
+    const btnAnalyzerPosCalc = document.getElementById('btn-analyzer-pos-calc');
+    if (btnHeaderPosCalc) {
+        btnHeaderPosCalc.addEventListener('click', () => openPortfolioPositionCalculator(btnHeaderPosCalc));
+    }
+    if (btnAnalyzerPosCalc) {
+        btnAnalyzerPosCalc.addEventListener('click', () => openPortfolioPositionCalculator(btnAnalyzerPosCalc));
     }
 
     // Form submit: Add stock
@@ -2187,6 +3146,7 @@ function renderTradePlanStrip(plan, isBought = true) {
                     <div style="margin-top:6px; padding-top:4px; border-top:1px dashed rgba(255,255,255,0.15); font-size:0.75rem; color:var(--text-secondary); line-height:1.2;">
                         <span style="color:var(--accent-gold); font-weight:700;"><i class="fa-solid fa-shield-halved"></i> 5% Rule SL:</span>
                         <strong style="color:#fff;">₹${formatNum(sl.sl_5pct || (plan.entry_price * 0.95))}</strong>
+                        ${renderDanZangerSlLine(sl)}
                     </div>
                     ${sl.locked_profit_amt > 0
             ? `<div class="tp-card-profit text-green" style="margin-top:3px;">Locked Profit: +₹${formatNum(sl.locked_profit_amt)}</div>`
@@ -2358,6 +3318,7 @@ function renderHoldings() {
                             <span style="color:var(--accent-gold); font-weight:700;"><i class="fa-solid fa-shield-halved"></i> 5% Rule SL:</span>
                             <strong style="color:#fff;">₹${((h.sl_5pct || (h.current_price * 0.95))).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
                         </div>
+                        ${renderDanZangerSlLine(h)}
                     </div>
                     <div class="p-metric-item">
                         <span class="p-m-lbl">Price Action High / ATH</span>
@@ -2392,6 +3353,14 @@ function renderHoldings() {
                         ${h.notes ? `<i class="fa-solid fa-note-sticky"></i> "${h.notes}"` : ''}
                     </div>
                     <div class="p-actions-group">
+                        <button class="btn btn-xs btn-outline-cyan btn-size-position"
+                            data-sym="${h.symbol}"
+                            data-price="${h.current_price}"
+                            data-sl="${h.trailing_sl || h.stop_loss || ''}"
+                            data-t1="${h.target1 || ''}"
+                            title="Calculate position sizing for this stock">
+                            <i class="fa-solid fa-calculator"></i> Size
+                        </button>
                         <button class="btn btn-xs btn-outline btn-open-chart" data-sym="${h.symbol}">
                             <i class="fa-solid fa-chart-line"></i> Chart
                         </button>
@@ -2698,6 +3667,7 @@ function renderWatchlist() {
                             <span style="color:var(--accent-gold); font-weight:700;"><i class="fa-solid fa-shield-halved"></i> 5% Rule SL:</span>
                             <strong style="color:#fff;">₹${((w.sl_5pct || (w.current_price * 0.95))).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
                         </div>
+                        ${renderDanZangerSlLine(w)}
                     </div>
                     <div class="p-metric-item highlight-box">
                         <span class="p-m-lbl">Target: PA High / ATH</span>
@@ -2734,6 +3704,14 @@ function renderWatchlist() {
                         ${w.notes ? `<i class="fa-solid fa-note-sticky"></i> "${w.notes}"` : ''}
                     </div>
                     <div class="p-actions-group">
+                        <button class="btn btn-xs btn-outline-cyan btn-size-position"
+                            data-sym="${w.symbol}"
+                            data-price="${w.target_entry_price || w.current_price}"
+                            data-sl="${w.suggested_sl || ''}"
+                            data-t1="${w.target1 || ''}"
+                            title="Calculate position sizing for this setup">
+                            <i class="fa-solid fa-calculator"></i> Size
+                        </button>
                         <button class="btn btn-xs btn-outline btn-open-chart" data-sym="${w.symbol}">
                             <i class="fa-solid fa-chart-line"></i> Chart
                         </button>
@@ -3072,6 +4050,21 @@ function renderHistory() {
 
 // Bind card button actions (Chart, Edit, Exit, Delete, Convert)
 function bindPortfolioCardEvents() {
+    // Size Position buttons on Holding & Watchlist cards
+    document.querySelectorAll('.btn-size-position').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const { capital, riskPct } = getActivePortfolioRiskSettings();
+            openCalcModal(
+                btn.dataset.sym || '',
+                btn.dataset.price || '',
+                btn.dataset.sl || '',
+                btn.dataset.t1 || '',
+                capital,
+                riskPct
+            );
+        });
+    });
+
     // Chart buttons
     document.querySelectorAll('.btn-open-chart').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3138,6 +4131,154 @@ function bindPortfolioCardEvents() {
     });
 }
 
+// Open Position Size Calculator from Stock Analyzer & Portfolio Manager
+async function openPortfolioPositionCalculator(triggerBtn = null) {
+    const { capital, riskPct } = getActivePortfolioRiskSettings();
+    const sym = (document.getElementById('input-p-symbol')?.value || '').trim().toUpperCase();
+    const isBought = portfolioState.addType === 'holding';
+
+    const formBuyPrice = parseFloat(document.getElementById('input-p-buyprice')?.value) || 0;
+    const formTargetEntry = parseFloat(document.getElementById('input-p-target-entry')?.value) || 0;
+    const formSl = parseFloat(document.getElementById('input-p-sl')?.value) || 0;
+
+    let entryPrice = isBought ? formBuyPrice : formTargetEntry;
+    let stopLoss = isBought ? formSl : 0;
+    let target1 = 0;
+
+    if (!sym) {
+        openCalcModal('', entryPrice || '', stopLoss || '', '', capital, riskPct);
+        return;
+    }
+
+    const cached = portfolioState.lastQuickAnalysis;
+    if (cached && cached.symbol === sym && !cached.error) {
+        if (!entryPrice) entryPrice = cached.current_price || 0;
+        if (!stopLoss) stopLoss = (isBought ? cached.trailing_sl : cached.suggested_sl) || cached.sl_5pct || 0;
+        target1 = cached.target1 || cached.trade_plan?.t1?.price || 0;
+        openCalcModal(sym, entryPrice || '', stopLoss || '', target1 || '', capital, riskPct);
+        return;
+    }
+
+    if (entryPrice > 0 && stopLoss > 0) {
+        openCalcModal(sym, entryPrice, stopLoss, '', capital, riskPct);
+        return;
+    }
+
+    const originalHtml = triggerBtn ? triggerBtn.innerHTML : null;
+    if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+    }
+    try {
+        const resp = await fetch(`/api/portfolio/analyze?symbol=${encodeURIComponent(sym)}&is_bought=${isBought}`);
+        const data = await resp.json();
+        if (!data.error) {
+            portfolioState.lastQuickAnalysis = data;
+            if (!entryPrice) entryPrice = data.current_price || 0;
+            if (!stopLoss) stopLoss = (isBought ? data.trailing_sl : data.suggested_sl) || data.sl_5pct || 0;
+            target1 = data.target1 || data.trade_plan?.t1?.price || 0;
+        }
+    } catch (err) {
+        console.error('Error pre-filling position calculator:', err);
+    } finally {
+        if (triggerBtn && originalHtml !== null) {
+            triggerBtn.disabled = false;
+            triggerBtn.innerHTML = originalHtml;
+        }
+    }
+
+    openCalcModal(sym, entryPrice || '', stopLoss || '', target1 || '', capital, riskPct);
+}
+
+function renderDanZangerSlLine(obj) {
+    if (!obj) return '';
+    if (obj.sl_dan_zanger_found && obj.sl_dan_zanger !== null && obj.sl_dan_zanger !== undefined) {
+        const valStr = Number(obj.sl_dan_zanger).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const dateNote = obj.sl_dan_zanger_prev_date ? ` (Prev Low ${escapeHtml(obj.sl_dan_zanger_prev_date)})` : '';
+        return `
+            <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:2px;" title="${escapeHtml(obj.sl_dan_zanger_text || 'Dan Zanger Previous Day Low SL')}">
+                <span style="color:var(--accent-cyan); font-weight:700;"><i class="fa-solid fa-layer-group"></i> Dan Zanger SL:</span>
+                <strong style="color:#fff;">₹${valStr}</strong><span style="color:var(--text-muted); font-size:0.68rem;">${dateNote}</span>
+            </div>
+        `;
+    }
+    const reasonText = obj.sl_dan_zanger_text || 'Dan Zanger SL: Not found';
+    const shortReason = reasonText.replace(/^Dan Zanger SL:\s*/i, '');
+    return `
+        <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;" title="${escapeHtml(reasonText)}">
+            <span style="color:var(--accent-cyan); font-weight:600;"><i class="fa-solid fa-layer-group"></i> Dan Zanger SL:</span>
+            <span>${escapeHtml(shortReason)}</span>
+        </div>
+    `;
+}
+
+// Compute and update the inline Position Size Calculator inside Live Technical Analysis
+function updateInlinePositionCalc() {
+    const capEl = document.getElementById('inline-calc-capital');
+    const riskEl = document.getElementById('inline-calc-risk');
+    const entryEl = document.getElementById('inline-calc-entry');
+    const slEl = document.getElementById('inline-calc-sl');
+    if (!capEl || !riskEl || !entryEl || !slEl) return;
+
+    const capital = parseFloat(capEl.value) || 0;
+    const riskPct = parseFloat(riskEl.value) || 0;
+    const entry = parseFloat(entryEl.value) || 0;
+    const sl = parseFloat(slEl.value) || 0;
+
+    const outShares = document.getElementById('inline-res-shares');
+    const outInvest = document.getElementById('inline-res-invest');
+    const outAlloc = document.getElementById('inline-res-alloc');
+    const outMaxRisk = document.getElementById('inline-res-maxrisk');
+    const outRps = document.getElementById('inline-res-rps');
+    const outT1 = document.getElementById('inline-res-t1');
+    const outT2 = document.getElementById('inline-res-t2');
+    const warnEl = document.getElementById('inline-calc-warning');
+
+    if (capital <= 0 || riskPct <= 0 || entry <= 0 || sl <= 0 || Math.abs(entry - sl) <= 0) {
+        if (outShares) outShares.textContent = '--';
+        if (outInvest) outInvest.textContent = '--';
+        if (outAlloc) outAlloc.textContent = '--';
+        if (outMaxRisk) outMaxRisk.textContent = '--';
+        if (outRps) outRps.textContent = '--';
+        if (outT1) outT1.textContent = '--';
+        if (outT2) outT2.textContent = '--';
+        if (warnEl) {
+            warnEl.textContent = 'Enter valid capital, risk %, entry price, and stop-loss (different from entry).';
+            warnEl.classList.remove('hidden');
+        }
+        return;
+    }
+
+    const maxRisk = capital * (riskPct / 100.0);
+    const rps = Math.abs(entry - sl);
+    const shares = Math.floor(maxRisk / rps);
+    const invest = shares * entry;
+    const allocPct = (invest / capital) * 100.0;
+    const t1Gain = shares * (1.5 * rps);
+    const t2Gain = shares * (2.5 * rps);
+
+    if (outShares) outShares.textContent = `${shares.toLocaleString('en-IN')} Shares`;
+    if (outInvest) outInvest.textContent = `₹${Math.round(invest).toLocaleString('en-IN')}`;
+    if (outAlloc) outAlloc.textContent = `${allocPct.toFixed(1)}% of Capital`;
+    if (outMaxRisk) outMaxRisk.textContent = `₹${Math.round(maxRisk).toLocaleString('en-IN')}`;
+    if (outRps) outRps.textContent = `₹${rps.toFixed(2)} / share`;
+    if (outT1) outT1.textContent = `+₹${Math.round(t1Gain).toLocaleString('en-IN')}`;
+    if (outT2) outT2.textContent = `+₹${Math.round(t2Gain).toLocaleString('en-IN')}`;
+
+    if (warnEl) {
+        const warnings = [];
+        if (sl >= entry) warnings.push('Stop-loss is at or above entry price (not a standard long SL).');
+        if (allocPct > 25) warnings.push(`High concentration (${allocPct.toFixed(1)}% of capital). Consider widening SL or trimming risk %.`);
+        if (shares === 0) warnings.push('Risk per share exceeds max risk budget — 0 shares fit within budget.');
+        if (warnings.length > 0) {
+            warnEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${warnings.join(' ')}`;
+            warnEl.classList.remove('hidden');
+        } else {
+            warnEl.classList.add('hidden');
+        }
+    }
+}
+
 // Live Technical Analysis Preview
 async function runQuickAnalysis() {
     const inputSymbol = document.getElementById('input-p-symbol');
@@ -3166,9 +4307,22 @@ async function runQuickAnalysis() {
         const data = await resp.json();
 
         if (data.error) {
+            portfolioState.lastQuickAnalysis = null;
             previewContainer.innerHTML = `<div class="text-red"><i class="fa-solid fa-triangle-exclamation"></i> ${data.error}</div>`;
             return;
         }
+
+        portfolioState.lastQuickAnalysis = data;
+        const { capital: portCapital, riskPct: portRiskPct } = getActivePortfolioRiskSettings();
+        const formEntry = isBought
+            ? (parseFloat(document.getElementById('input-p-buyprice')?.value) || 0)
+            : (parseFloat(document.getElementById('input-p-target-entry')?.value) || 0);
+        const defaultEntry = formEntry > 0 ? formEntry : data.current_price;
+        const defaultStSl = isBought ? (data.trailing_sl || data.suggested_sl || data.sl_5pct) : (data.suggested_sl || data.sl_5pct);
+        const defaultSl5 = data.sl_5pct || Number((data.current_price * 0.95).toFixed(2));
+        const formSlVal = isBought ? (parseFloat(document.getElementById('input-p-sl')?.value) || 0) : 0;
+        const initialCalcSl = formSlVal > 0 ? formSlVal : defaultStSl;
+        const defaultT1 = data.target1 || data.trade_plan?.t1?.price || Number((defaultEntry * 1.05).toFixed(2));
 
         const isGain = (data.unrealized_pnl || 0) >= 0;
 
@@ -3220,6 +4374,7 @@ async function runQuickAnalysis() {
                         <span style="color:var(--accent-gold); font-weight:700;"><i class="fa-solid fa-shield-halved"></i> 5% Rule SL:</span>
                         <strong style="color:#fff;">₹${((data.sl_5pct || (data.current_price * 0.95))).toFixed(2)}</strong>
                     </div>
+                    ${renderDanZangerSlLine(data)}
                 </div>
                 <div class="preview-stat">
                     <div class="preview-stat-label">Price Action High</div>
@@ -3233,6 +4388,70 @@ async function runQuickAnalysis() {
 
             <!-- Pro Trade Plan & Targets (SL, T1, T2, T3, T4) -->
             ${renderTradePlanStrip(data.trade_plan, isBought)}
+
+            <!-- Inline Position Size Calculator -->
+            <div class="inline-pos-calc-card" id="inline-pos-calc-card">
+                <div class="inline-pos-calc-header">
+                    <div class="inline-pos-calc-title">
+                        <i class="fa-solid fa-calculator"></i> Position Size Calculator (${data.symbol})
+                    </div>
+                    <div class="inline-pos-calc-actions">
+                        <button type="button" class="btn btn-xs btn-secondary" id="btn-inline-apply-form"
+                            title="Populate the Stock Analyzer form with calculated quantity, entry, and stop-loss">
+                            <i class="fa-solid fa-arrow-up-from-bracket"></i> Apply Qty to Form
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-cyan" id="btn-inline-open-modal">
+                            <i class="fa-solid fa-up-right-from-square"></i> Full Calculator
+                        </button>
+                    </div>
+                </div>
+
+                <div class="inline-calc-inputs">
+                    <div class="inline-calc-field">
+                        <label for="inline-calc-capital">Total Capital (₹)</label>
+                        <input type="number" id="inline-calc-capital" value="${portCapital}" step="any" min="1000">
+                    </div>
+                    <div class="inline-calc-field">
+                        <label for="inline-calc-risk">Risk Per Trade (%)</label>
+                        <input type="number" id="inline-calc-risk" value="${portRiskPct}" step="0.1" min="0.1" max="20">
+                    </div>
+                    <div class="inline-calc-field">
+                        <label for="inline-calc-entry">Entry Price (₹)</label>
+                        <input type="number" id="inline-calc-entry" value="${Number(defaultEntry).toFixed(2)}" step="any" min="0.05">
+                    </div>
+                    <div class="inline-calc-field">
+                        <label for="inline-calc-sl">Stop-Loss (₹)</label>
+                        <input type="number" id="inline-calc-sl" value="${Number(initialCalcSl).toFixed(2)}" step="any" min="0.05">
+                        <div class="inline-sl-pills">
+                            <button type="button" class="inline-sl-pill" data-sl="${Number(defaultStSl).toFixed(2)}">Supertrend: ₹${Number(defaultStSl).toFixed(2)}</button>
+                            <button type="button" class="inline-sl-pill" data-sl="${Number(defaultSl5).toFixed(2)}">5% Rule: ₹${Number(defaultSl5).toFixed(2)}</button>
+                            ${data.sl_dan_zanger_found && data.sl_dan_zanger ? `<button type="button" class="inline-sl-pill" data-sl="${Number(data.sl_dan_zanger).toFixed(2)}" title="${escapeHtml(data.sl_dan_zanger_text || '')}">Dan Zanger: ₹${Number(data.sl_dan_zanger).toFixed(2)}</button>` : `<span class="inline-sl-pill" style="opacity:0.55; cursor:not-allowed;" title="${escapeHtml(data.sl_dan_zanger_text || 'Not found')}">Dan Zanger: Not found</span>`}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="inline-calc-results">
+                    <div class="inline-calc-res-item highlight-box">
+                        <span class="inline-calc-res-lbl">Recommended Qty</span>
+                        <span class="inline-calc-res-val text-green" id="inline-res-shares">--</span>
+                    </div>
+                    <div class="inline-calc-res-item">
+                        <span class="inline-calc-res-lbl">Capital Required</span>
+                        <span class="inline-calc-res-val text-cyan" id="inline-res-invest">--</span>
+                        <small id="inline-res-alloc" style="font-size:0.7rem; color:var(--text-muted);">--</small>
+                    </div>
+                    <div class="inline-calc-res-item">
+                        <span class="inline-calc-res-lbl">Max Risk Budget</span>
+                        <span class="inline-calc-res-val text-red" id="inline-res-maxrisk">--</span>
+                        <small id="inline-res-rps" style="font-size:0.7rem; color:var(--text-muted);">--</small>
+                    </div>
+                    <div class="inline-calc-res-item">
+                        <span class="inline-calc-res-lbl">Est. Gain @ 1.5R / 2.5R</span>
+                        <span class="inline-calc-res-val text-green"><span id="inline-res-t1">--</span> / <span id="inline-res-t2">--</span></span>
+                    </div>
+                </div>
+                <div class="inline-calc-warning hidden" id="inline-calc-warning"></div>
+            </div>
 
             <div class="p-verdict-box verdict-${data.verdict_badge}">
                 <div class="p-verdict-title">
@@ -3248,6 +4467,66 @@ async function runQuickAnalysis() {
 
             ${renderStockIntelligencePanel(data.intelligence, data.symbol)}
         `;
+
+        // Wire inline Position Size Calculator events
+        ['inline-calc-capital', 'inline-calc-risk', 'inline-calc-entry', 'inline-calc-sl'].forEach(id => {
+            const inp = document.getElementById(id);
+            if (inp) inp.addEventListener('input', updateInlinePositionCalc);
+        });
+
+        document.querySelectorAll('#inline-pos-calc-card .inline-sl-pill[data-sl]').forEach(pill => {
+            pill.addEventListener('click', () => {
+                const slInput = document.getElementById('inline-calc-sl');
+                if (slInput && pill.dataset.sl) {
+                    slInput.value = pill.dataset.sl;
+                    updateInlinePositionCalc();
+                }
+            });
+        });
+
+        const btnInlineModal = document.getElementById('btn-inline-open-modal');
+        if (btnInlineModal) {
+            btnInlineModal.addEventListener('click', () => {
+                const cap = parseFloat(document.getElementById('inline-calc-capital')?.value) || portCapital;
+                const rsk = parseFloat(document.getElementById('inline-calc-risk')?.value) || portRiskPct;
+                const ent = parseFloat(document.getElementById('inline-calc-entry')?.value) || defaultEntry;
+                const slv = parseFloat(document.getElementById('inline-calc-sl')?.value) || initialCalcSl;
+                openCalcModal(data.symbol, ent, slv, defaultT1, cap, rsk);
+            });
+        }
+
+        const btnInlineApply = document.getElementById('btn-inline-apply-form');
+        if (btnInlineApply) {
+            btnInlineApply.addEventListener('click', () => {
+                const cap = parseFloat(document.getElementById('inline-calc-capital')?.value) || 0;
+                const rsk = parseFloat(document.getElementById('inline-calc-risk')?.value) || 0;
+                const ent = parseFloat(document.getElementById('inline-calc-entry')?.value) || 0;
+                const slv = parseFloat(document.getElementById('inline-calc-sl')?.value) || 0;
+                const rps = Math.abs(ent - slv);
+                const qty = (cap > 0 && rsk > 0 && rps > 0) ? Math.floor((cap * (rsk / 100.0)) / rps) : 0;
+
+                if (portfolioState.addType === 'holding') {
+                    const buyInput = document.getElementById('input-p-buyprice');
+                    const qtyInput = document.getElementById('input-p-qty');
+                    const slInput = document.getElementById('input-p-sl');
+                    if (buyInput && ent > 0) buyInput.value = ent.toFixed(2);
+                    if (qtyInput && qty > 0) qtyInput.value = qty;
+                    if (slInput && slv > 0) slInput.value = slv.toFixed(2);
+                } else {
+                    const targetEntryInput = document.getElementById('input-p-target-entry');
+                    const notesInput = document.getElementById('input-p-notes');
+                    if (targetEntryInput && ent > 0) targetEntryInput.value = ent.toFixed(2);
+                    if (notesInput && qty > 0) {
+                        notesInput.value = `Sized: ${qty} shares @ ₹${ent.toFixed(2)} | SL ₹${slv.toFixed(2)} (${rsk}% risk)`;
+                    }
+                }
+                if (typeof showNotification === 'function') {
+                    showNotification(`Applied ${qty} shares @ ₹${ent.toFixed(2)} (SL ₹${slv.toFixed(2)}) to form!`, 'success');
+                }
+            });
+        }
+
+        updateInlinePositionCalc();
     } catch (e) {
         previewContainer.innerHTML = `<div class="text-red">Error analyzing stock: ${e.message}</div>`;
     }

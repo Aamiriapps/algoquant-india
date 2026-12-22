@@ -37,7 +37,7 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
-from algo_engine import fetch_stock_data
+from algo_engine import fetch_stock_data, compute_dan_zanger_sl
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
@@ -184,6 +184,9 @@ def enrich_momentum_stock(stock: dict) -> dict:
     elif sym == "515008":
         sym = "MODINSU"
         name = "Modern Insulators Ltd (BSE: 515008)"
+    elif sym == "544224":
+        sym = "AFCOM"
+        name = "Afcom Holdings Ltd (BSE: 544224)"
         
     screener_cmp = float(stock.get("cmp", 0.0))
     screener_dma200 = float(stock.get("dma200", 0.0))
@@ -219,6 +222,16 @@ def enrich_momentum_stock(stock: dict) -> dict:
         curr_atr = safe_num(df['atr'].iloc[-1] if 'atr' in df.columns else (curr_close * 0.02), curr_close * 0.02, 2)
         curr_rsi = screener_rsi if screener_rsi > 0 else safe_num(df['rsi14'].iloc[-1] if 'rsi14' in df.columns else 65.0, 65.0, 1)
         
+        # Daily (1D) & Weekly (5-session) % moves
+        if is_ohlcv_stale and screener_cmp > 0:
+            prev_close = safe_num(df['close'].iloc[-1], curr_close, 2)
+            week_base_close = safe_num(df['close'].iloc[-5] if len(df) >= 5 else df['close'].iloc[0], curr_close, 2)
+        else:
+            prev_close = safe_num(df['close'].iloc[-2] if len(df) >= 2 else curr_close, curr_close, 2)
+            week_base_close = safe_num(df['close'].iloc[-6] if len(df) >= 6 else df['close'].iloc[0], curr_close, 2)
+        day_chg_pct = round(((curr_close / prev_close) - 1.0) * 100.0, 2) if prev_close > 0 else 0.0
+        week_chg_pct = round(((curr_close / week_base_close) - 1.0) * 100.0, 2) if week_base_close > 0 else 0.0
+
         # Volume & Momentum indicators
         curr_vol = safe_num(df["volume"].iloc[-1], 10000.0, 0)
         avg_vol20 = safe_num(df["vol_sma20"].iloc[-1] if "vol_sma20" in df.columns else df["volume"].tail(20).mean(), 10000.0, 0)
@@ -253,6 +266,9 @@ def enrich_momentum_stock(stock: dict) -> dict:
         curr_52w_gap = 5.0
         curr_vol = 0.0
         avg_vol20 = 0.0
+        prev_close = curr_close
+        day_chg_pct = 0.0
+        week_chg_pct = 0.0
         latest_date_str = datetime.now().strftime("%Y-%m-%d")
         has_ohlcv = False
 
@@ -263,8 +279,9 @@ def enrich_momentum_stock(stock: dict) -> dict:
     else:
         stop_loss = round(min(dma50, curr_close * 0.94), 2)
 
-    # 5% Stop Loss Rule
+    # 5% Stop Loss Rule & Dan Zanger Stop Loss Thesis (Previous Day's Low)
     sl_5pct = round(curr_close * 0.95, 2)
+    dz_sl = compute_dan_zanger_sl(df, entry_date_str=None, allow_today_default=True)
     risk_pct = round(((curr_close - stop_loss) / curr_close) * 100, 2)
     risk_per_share = max(curr_close - stop_loss, curr_close * 0.02)
 
@@ -299,9 +316,10 @@ def enrich_momentum_stock(stock: dict) -> dict:
         f"Qtr Sales: ₹{stock.get('sales_qtr', 0):,} Cr ({sales_var_str} YoY) | Debt to Equity < 1.0"
     ]
 
+    dz_plan_part = f" | Dan Zanger SL: ₹{dz_sl['sl']:.2f} (Prev Low {dz_sl['prev_date']})" if dz_sl["found"] else ""
     action_plan = (
         f"Initiate buy above ₹{curr_close:.2f} on momentum continuation. "
-        f"Trail SL at Supertrend ₹{stop_loss:.2f} (5% SL: ₹{sl_5pct:.2f}). "
+        f"Trail SL at Supertrend ₹{stop_loss:.2f} (5% SL: ₹{sl_5pct:.2f}{dz_plan_part}). "
         f"Book partial profits at T1 ₹{target1:.2f} and T2 ₹{target2:.2f}."
     )
 
@@ -327,6 +345,11 @@ def enrich_momentum_stock(stock: dict) -> dict:
         "rsi14": round(curr_rsi, 1),
         "adx14": round(curr_adx, 1),
         "macd_hist": round(curr_macd_h, 3),
+        "prev_close": round(prev_close, 2),
+        "day_chg_pct": round(day_chg_pct, 2),
+        "week_chg_pct": round(week_chg_pct, 2),
+        "moved_up_today": bool(day_chg_pct > 0),
+        "moved_up_week": bool(week_chg_pct > 0),
         "roc20": round(curr_roc20, 2),
         "roc60": round(curr_roc60, 2),
         "roc126": round(curr_roc126, 2),
@@ -341,6 +364,11 @@ def enrich_momentum_stock(stock: dict) -> dict:
         "stop_loss": stop_loss,
         "sl_5pct": sl_5pct,
         "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}",
+        "sl_dan_zanger": dz_sl["sl"],
+        "sl_dan_zanger_found": dz_sl["found"],
+        "sl_dan_zanger_prev_date": dz_sl["prev_date"],
+        "sl_dan_zanger_entry_date": dz_sl["entry_date"],
+        "sl_dan_zanger_text": dz_sl["text"],
         "risk_pct": risk_pct,
         "target1": target1,
         "target2": target2,

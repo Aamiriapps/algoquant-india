@@ -4,7 +4,7 @@ import time
 import os
 import sys
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from requests.adapters import HTTPAdapter
 import numpy as np
@@ -468,6 +468,116 @@ def _build_dataframe_from_dict(d: dict, range_str: str, interval: str) -> pd.Dat
     except Exception:
         return pd.DataFrame()
 
+
+def compute_dan_zanger_sl(df: pd.DataFrame, entry_date_str: str = None, allow_today_default: bool = True) -> dict:
+    """
+    Dan Zanger Stop-Loss Thesis:
+    The stop-loss for an entry day is the previous trading day's low.
+    - If entry_date_str (YYYY-MM-DD) is provided, finds the trading session immediately
+      before that date and returns its daily Low.
+    - If entry_date_str is empty/None and allow_today_default=True, uses today's IST date
+      as the entry day (returns the prior completed trading session's Low).
+    - If entry_date_str is missing on an existing holding (allow_today_default=False) or
+      no prior candle exists in df, returns found=False with an explicit reason.
+    """
+    clean_entry = str(entry_date_str).strip()[:10] if entry_date_str else ""
+    if not clean_entry and not allow_today_default:
+        return {
+            "found": False,
+            "sl": None,
+            "prev_date": None,
+            "entry_date": None,
+            "reason": "Buy date not provided",
+            "text": "Dan Zanger SL: Not found (buy date not provided)"
+        }
+
+    if df is None or df.empty or "low" not in df.columns:
+        return {
+            "found": False,
+            "sl": None,
+            "prev_date": None,
+            "entry_date": clean_entry or None,
+            "reason": "OHLCV candle data unavailable",
+            "text": "Dan Zanger SL: Not found (OHLCV data unavailable)"
+        }
+
+    today_ist = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
+    if clean_entry:
+        try:
+            target_date = datetime.strptime(clean_entry, "%Y-%m-%d").date()
+        except ValueError:
+            return {
+                "found": False,
+                "sl": None,
+                "prev_date": None,
+                "entry_date": clean_entry,
+                "reason": f"Invalid buy date '{clean_entry}'",
+                "text": f"Dan Zanger SL: Not found (invalid buy date '{clean_entry}')"
+            }
+    else:
+        target_date = today_ist
+
+    try:
+        if "timestamp" in df.columns:
+            ist_dt = pd.to_datetime(df["timestamp"], unit="s", errors="coerce") + pd.Timedelta(hours=5, minutes=30)
+        elif "date" in df.columns:
+            ist_dt = pd.to_datetime(df["date"], errors="coerce") + pd.Timedelta(hours=5, minutes=30)
+        else:
+            return {
+                "found": False,
+                "sl": None,
+                "prev_date": None,
+                "entry_date": target_date.isoformat(),
+                "reason": "Candle date column missing",
+                "text": "Dan Zanger SL: Not found (candle date missing)"
+            }
+
+        tmp = pd.DataFrame({
+            "ist_date": ist_dt.dt.date,
+            "low": pd.to_numeric(df["low"], errors="coerce")
+        }).dropna()
+        if tmp.empty:
+            return {
+                "found": False,
+                "sl": None,
+                "prev_date": None,
+                "entry_date": target_date.isoformat(),
+                "reason": "No valid low prices in candle history",
+                "text": "Dan Zanger SL: Not found (no valid candle lows)"
+            }
+
+        daily_lows = tmp.groupby("ist_date", sort=True)["low"].min()
+        prior = daily_lows[daily_lows.index < target_date]
+        if prior.empty:
+            return {
+                "found": False,
+                "sl": None,
+                "prev_date": None,
+                "entry_date": target_date.isoformat(),
+                "reason": f"No prior trading candle before {target_date.isoformat()}",
+                "text": f"Dan Zanger SL: Not found (no trading data before {target_date.isoformat()})"
+            }
+
+        prev_date = prior.index[-1]
+        prev_low = round(float(prior.iloc[-1]), 2)
+        return {
+            "found": True,
+            "sl": prev_low,
+            "prev_date": prev_date.isoformat(),
+            "entry_date": target_date.isoformat(),
+            "reason": "",
+            "text": f"Dan Zanger SL (Prev Day Low {prev_date.isoformat()}): ₹{prev_low:.2f}"
+        }
+    except Exception as exc:
+        return {
+            "found": False,
+            "sl": None,
+            "prev_date": None,
+            "entry_date": target_date.isoformat(),
+            "reason": f"Lookup error: {exc}",
+            "text": "Dan Zanger SL: Not found"
+        }
+
 def fetch_stock_data(symbol: str, range_str: str = "1y", interval: str = "1d", force_network: bool = False) -> pd.DataFrame:
     """
     Fetch OHLCV from Yahoo Finance v8 API with multi-tier caching and resilience:
@@ -501,6 +611,8 @@ def fetch_stock_data(symbol: str, range_str: str = "1y", interval: str = "1d", f
         "SERA": "SERA",
         "515008": "MODINSU",
         "MODINSU": "MODINSU",
+        "544224": "AFCOM",
+        "AFCOM": "AFCOM",
         "DUMMYHEG": "HEG"
     }
     resolved = ALIAS_MAP.get(clean, clean)
@@ -765,6 +877,7 @@ def analyze_daily_stock(item: dict, days_lookback: int = 14) -> list:
         action_plan         = ""
         
         sl_5pct = round(curr_close * 0.95, 2) if sig_type == "BUY" else round(curr_close * 1.05, 2)
+        dz_sl = compute_dan_zanger_sl(df, entry_date_str=None, allow_today_default=True)
         if sig_type == "BUY":
             stop_loss      = round(min(curr_st, curr_ema50 - 0.5 * curr_atr), 2)
             risk_per_share = max(curr_close - stop_loss, 0.01)
@@ -813,13 +926,15 @@ def analyze_daily_stock(item: dict, days_lookback: int = 14) -> list:
                     reasons.append(f"Prime Entry Window: Triggered {days_ago} day(s) ago — optimal buffer (+{pct_from_trigger:.1f}%).")
                 else:
                     reasons.append(f"Pullback Retest: Holding safely above 50 EMA support (+{pct_from_ema50:.1f}%).")
-                reasons.append(f"Risk: {risk_pct:.1f}% to Supertrend SL ₹{stop_loss:.2f}. As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}.")
+                dz_msg = dz_sl["text"] if dz_sl["found"] else "Dan Zanger SL: Not found"
+                reasons.append(f"Risk: {risk_pct:.1f}% to Supertrend SL ₹{stop_loss:.2f}. As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}. {dz_msg}.")
                 if not f1_adx_trend:
                     reasons.append("⚠ ADX < 20: Trend strength is weak. Reduce position size by 50%.")
                 if not f6_momentum:
                     reasons.append("⚠ ROC negative: Stock not outperforming market — consider skipping.")
+                dz_plan_part = f" | Dan Zanger SL: ₹{dz_sl['sl']:.2f} (Prev Low {dz_sl['prev_date']})" if dz_sl["found"] else ""
                 action_plan = (f"Actionable Buy: Enter at CMP ₹{curr_close:.2f}. "
-                               f"Supertrend SL: ₹{stop_loss:.2f} | 5% Rule SL: ₹{sl_5pct:.2f} | T1: ₹{target1:.2f} (1.5R) | T2: ₹{target2:.2f} (2.5R). "
+                               f"Supertrend SL: ₹{stop_loss:.2f} | 5% Rule SL: ₹{sl_5pct:.2f}{dz_plan_part} | T1: ₹{target1:.2f} (1.5R) | T2: ₹{target2:.2f} (2.5R). "
                                f"Risk ₹{risk_per_share:.2f}/share. Use 1% capital risk rule.")
                 
         else:  # SELL / SHORT
@@ -888,6 +1003,11 @@ def analyze_daily_stock(item: dict, days_lookback: int = 14) -> list:
             "stop_loss":     stop_loss,
             "sl_5pct":       sl_5pct,
             "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}",
+            "sl_dan_zanger": dz_sl["sl"],
+            "sl_dan_zanger_found": dz_sl["found"],
+            "sl_dan_zanger_prev_date": dz_sl["prev_date"],
+            "sl_dan_zanger_entry_date": dz_sl["entry_date"],
+            "sl_dan_zanger_text": dz_sl["text"],
             "risk_pct":      round(risk_pct, 2),
             "target1":       target1,
             "target2":       target2,
@@ -992,6 +1112,7 @@ def analyze_intraday_stock(item: dict, bars_lookback: int = 25, interval: str = 
         action_plan = ""
         
         sl_5pct = round(curr_close * 0.95, 2) if sig_type == "BUY" else round(curr_close * 1.05, 2)
+        dz_sl = compute_dan_zanger_sl(df, entry_date_str=None, allow_today_default=True)
         # Intraday Stop Loss: Supertrend line or 200 EMA
         if sig_type == "BUY":
             stop_loss = round(min(curr_st, curr_ema200), 2)
@@ -1084,6 +1205,11 @@ def analyze_intraday_stock(item: dict, bars_lookback: int = 25, interval: str = 
             "stop_loss": stop_loss,
             "sl_5pct": sl_5pct,
             "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}",
+            "sl_dan_zanger": dz_sl["sl"],
+            "sl_dan_zanger_found": dz_sl["found"],
+            "sl_dan_zanger_prev_date": dz_sl["prev_date"],
+            "sl_dan_zanger_entry_date": dz_sl["entry_date"],
+            "sl_dan_zanger_text": dz_sl["text"],
             "risk_pct": round(risk_pct, 2),
             "target1": target1,
             "target2": target2,

@@ -47,6 +47,11 @@ except ImportError:
     toggle_flag_rsi_trade = None
     load_flagged_trades = None
 
+try:
+    from screener_zanger import run_zanger_screener
+except ImportError:
+    run_zanger_screener = None
+
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -128,6 +133,11 @@ SCAN_CACHE = {
         "data": load_disk_cache("rsi"),
         "last_scanned": None,
         "is_scanning": False
+    },
+    "zanger": {
+        "data": load_disk_cache("zanger"),
+        "last_scanned": None,
+        "is_scanning": False
     }
 }
 
@@ -149,6 +159,8 @@ def background_cache_worker(mode: str):
             data = run_momentum_screener(top_n=None, force_refresh=True)
         elif mode == "rsi" and run_rsi_screener:
             data = run_rsi_screener(force_refresh=True)
+        elif mode == "zanger" and run_zanger_screener:
+            data = run_zanger_screener(force_refresh=True)
         else:
             data = run_full_scan(mode=mode)
         clean_data = sanitize_payload(data)
@@ -245,7 +257,7 @@ def api_scan():
     - If user requests force refresh, triggers background scan and immediately returns cached data with is_updating=True.
     """
     mode = request.args.get("mode", "daily").lower()
-    if mode not in ["daily", "intraday", "momentum", "rsi"]:
+    if mode not in ["daily", "intraday", "momentum", "rsi", "zanger"]:
         return jsonify({"status": "ignored", "message": f"Invalid scan mode '{mode}'", "signals": []}), 400
         
     force_refresh = request.args.get("refresh", "false").lower() == "true"
@@ -328,6 +340,8 @@ def api_scan():
         results = run_momentum_screener(top_n=None, force_refresh=force_refresh)
     elif mode == "rsi" and run_rsi_screener:
         results = run_rsi_screener(force_refresh=force_refresh)
+    elif mode == "zanger" and run_zanger_screener:
+        results = run_zanger_screener(force_refresh=force_refresh)
     else:
         results = run_full_scan(mode=mode, days_lookback=days, bars_lookback=bars, buy_only=buy_only)
     clean_results = sanitize_payload(results)
@@ -459,28 +473,37 @@ def api_calculate_position():
     - Max Risk % (default 1.0% for swing, 0.5% for intraday)
     - Entry Price
     - Stop Loss Level
+    - Optional Target 1 Price
     """
     req = request.get_json() or {}
     capital = float(req.get("capital", 200000))
     risk_pct = float(req.get("risk_pct", 1.0))
     entry_price = float(req.get("entry_price", 1000))
     stop_loss = float(req.get("stop_loss", 960))
-    
+    custom_target1 = req.get("target1")
+
+    if capital <= 0 or risk_pct <= 0 or entry_price <= 0 or stop_loss <= 0:
+        return jsonify({"error": "Capital, risk %, entry price, and stop loss must be positive values"}), 400
+
     max_risk_amount = capital * (risk_pct / 100.0)
     risk_per_share = abs(entry_price - stop_loss)
-    
+
     if risk_per_share <= 0:
         return jsonify({"error": "Stop loss cannot be identical to entry price"}), 400
-        
+
     shares = int(max_risk_amount // risk_per_share)
     total_investment = round(shares * entry_price, 2)
     position_pct_of_capital = round((total_investment / capital) * 100.0, 2)
-    
-    target1 = round(entry_price + (1.5 * risk_per_share if entry_price > stop_loss else -1.5 * risk_per_share), 2)
+
+    default_t1 = round(entry_price + (1.5 * risk_per_share if entry_price > stop_loss else -1.5 * risk_per_share), 2)
+    try:
+        target1 = round(float(custom_target1), 2) if custom_target1 is not None and float(custom_target1) > 0 else default_t1
+    except (TypeError, ValueError):
+        target1 = default_t1
     target2 = round(entry_price + (2.5 * risk_per_share if entry_price > stop_loss else -2.5 * risk_per_share), 2)
     potential_profit_t1 = round(shares * abs(target1 - entry_price), 2)
     potential_profit_t2 = round(shares * abs(target2 - entry_price), 2)
-    
+
     return jsonify({
         "capital": capital,
         "risk_pct": risk_pct,
@@ -500,7 +523,7 @@ def api_calculate_position():
 def api_export_csv():
     """Exports current scan results to CSV."""
     mode = request.args.get("mode", "daily").lower()
-    if mode not in ["daily", "intraday", "momentum", "rsi"]:
+    if mode not in ["daily", "intraday", "momentum", "rsi", "zanger"]:
         mode = "daily"
         
     global SCAN_CACHE
@@ -509,6 +532,8 @@ def api_export_csv():
             SCAN_CACHE[mode]["data"] = run_momentum_screener(top_n=None, force_refresh=False)
         elif mode == "rsi" and run_rsi_screener:
             SCAN_CACHE[mode]["data"] = run_rsi_screener(force_refresh=False)
+        elif mode == "zanger" and run_zanger_screener:
+            SCAN_CACHE[mode]["data"] = run_zanger_screener(force_refresh=False)
         else:
             SCAN_CACHE[mode]["data"] = run_full_scan(mode=mode)
         
@@ -858,12 +883,12 @@ if __name__ == "__main__":
     else:
         print(f"Server starting on http://localhost:{port} ...")
     
-    # Pre-warm Daily, Intraday, Momentum, and RSI scans sequentially in background to avoid Yahoo 429 rate-limits
+    # Pre-warm Daily, Intraday, Momentum, RSI, and Dan Zanger scans sequentially in background to avoid Yahoo 429 rate-limits
     def startup_prewarm_sequence():
-        for m in ["daily", "intraday", "momentum", "rsi"]:
+        for m in ["daily", "intraday", "momentum", "rsi", "zanger"]:
             background_cache_worker(m)
 
-    print("[STARTUP] Launching staggered background pre-warm (daily -> intraday -> momentum -> rsi)...", flush=True)
+    print("[STARTUP] Launching staggered background pre-warm (daily -> intraday -> momentum -> rsi -> zanger)...", flush=True)
     threading.Thread(target=startup_prewarm_sequence, daemon=True).start()
     
     print(f"\nServer ready! Open in browser: http://localhost:{port}")

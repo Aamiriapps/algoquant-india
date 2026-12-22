@@ -7,7 +7,7 @@ import tempfile
 from datetime import datetime, date
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
-from algo_engine import fetch_stock_data, LIQUID_UNIVERSE
+from algo_engine import fetch_stock_data, LIQUID_UNIVERSE, compute_dan_zanger_sl
 try:
     from dynamic_universe import get_active_universe
 except ImportError:
@@ -428,6 +428,16 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
     dist_to_ath_pct = round(((high_52w - curr_close) / curr_close) * 100.0, 2)
     sl_5pct = round(curr_close * 0.95, 2)
 
+    # Dan Zanger Stop-Loss Thesis: Previous trading day's Low relative to entry/buy date
+    if is_bought:
+        dz_sl = compute_dan_zanger_sl(df, entry_date_str=buy_date, allow_today_default=False)
+        if buy_date and not dz_sl["found"] and "before" in (dz_sl.get("reason") or "").lower():
+            df_hist = fetch_stock_data(fetch_sym, range_str="5y", interval="1d", force_network=force_network)
+            if df_hist is not None and not df_hist.empty:
+                dz_sl = compute_dan_zanger_sl(df_hist, entry_date_str=buy_date, allow_today_default=False)
+    else:
+        dz_sl = compute_dan_zanger_sl(df, entry_date_str=None, allow_today_default=True)
+
     # 10-period Simple Moving Average (10 SMA) & Proximity Flag
     curr_high = float(df["high"].iloc[-1])
     curr_low = float(df["low"].iloc[-1])
@@ -502,6 +512,11 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         "current_price": round(curr_close, 2),
         "sl_5pct": sl_5pct,
         "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}",
+        "sl_dan_zanger": dz_sl["sl"],
+        "sl_dan_zanger_found": dz_sl["found"],
+        "sl_dan_zanger_prev_date": dz_sl["prev_date"],
+        "sl_dan_zanger_entry_date": dz_sl["entry_date"],
+        "sl_dan_zanger_text": dz_sl["text"],
         "day_change_pct": day_change_pct,
         "sma10": curr_sma10,
         "dist_from_sma10_pct": dist_from_sma10_pct,
@@ -644,7 +659,12 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
                 "locked_profit_amt": locked_profit_amt,
                 "label": sl_label,
                 "sl_5pct": sl_5pct,
-                "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}"
+                "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}",
+                "sl_dan_zanger": dz_sl["sl"],
+                "sl_dan_zanger_found": dz_sl["found"],
+                "sl_dan_zanger_prev_date": dz_sl["prev_date"],
+                "sl_dan_zanger_entry_date": dz_sl["entry_date"],
+                "sl_dan_zanger_text": dz_sl["text"]
             },
             "t1": {
                 "price": final_t1,
@@ -729,8 +749,10 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             reasons.append(f"Price (₹{curr_close:.2f}) is trading above Daily 50 EMA (₹{curr_ema50:.2f}) with Bullish (Green) Supertrend trailing at ₹{curr_st:.2f}.")
             reasons.append(f"Targeting {goal_label} at ₹{target_goal:.2f} (needs +{dist_to_goal}% move).")
             reasons.append(f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}.")
+            reasons.append(f"{dz_sl['text']}.")
             reasons.append("Supertrend has NOT asked to sell. Continue to ride the trend.")
-            action_plan = f"HOLD with Trailing Stop-Loss at Supertrend (₹{sl_price:.2f}). As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}. Planning Targets: T1 ₹{final_t1:.2f} | T2 ₹{final_t2:.2f} | T3 ₹{final_t3:.2f} | T4 ₹{final_t4:.2f}."
+            dz_plan = f" | Dan Zanger SL: ₹{dz_sl['sl']:.2f} (Prev Low {dz_sl['prev_date']})" if dz_sl["found"] else f" | {dz_sl['text']}"
+            action_plan = f"HOLD with Trailing Stop-Loss at Supertrend (₹{sl_price:.2f}). As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}{dz_plan}. Planning Targets: T1 ₹{final_t1:.2f} | T2 ₹{final_t2:.2f} | T3 ₹{final_t3:.2f} | T4 ₹{final_t4:.2f}."
 
         return {
             **base_result,
@@ -824,7 +846,12 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
                 "open_risk_amt": round(risk_per_share * rec_shares, 2),
                 "label": "Supertrend SL" if curr_st_dir == 1 else "Stop-Loss",
                 "sl_5pct": sl_5pct,
-                "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}"
+                "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}",
+                "sl_dan_zanger": dz_sl["sl"],
+                "sl_dan_zanger_found": dz_sl["found"],
+                "sl_dan_zanger_prev_date": dz_sl["prev_date"],
+                "sl_dan_zanger_entry_date": dz_sl["entry_date"],
+                "sl_dan_zanger_text": dz_sl["text"]
             },
             "t1": {
                 "price": final_t1,
@@ -895,7 +922,9 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             reasons.append(f"Supertrend is Bullish Green at ₹{curr_st:.2f}. Stock has entered price discovery with zero overhead resistance.")
             reasons.append(f"Volume conviction ratio is {vol_surge_x}x. High-velocity institutional momentum setup.")
             reasons.append(f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}.")
-            action_plan = f"BUY MOMENTUM at ₹{curr_close:.2f}. Set Stop-Loss at Supertrend (₹{suggested_sl:.2f}, -{risk_pct:.1f}%). (5% Rule SL: ₹{sl_5pct:.2f}). Targets: T1 ₹{final_t1:.2f} | T2 ₹{final_t2:.2f} | T3 ₹{final_t3:.2f} | T4 ₹{final_t4:.2f}. Trail stop-loss along Supertrend and let winner run."
+            reasons.append(f"{dz_sl['text']}.")
+            dz_plan = f" (Dan Zanger SL: ₹{dz_sl['sl']:.2f} - Prev Low {dz_sl['prev_date']})" if dz_sl["found"] else ""
+            action_plan = f"BUY MOMENTUM at ₹{curr_close:.2f}. Set Stop-Loss at Supertrend (₹{suggested_sl:.2f}, -{risk_pct:.1f}%). (5% Rule SL: ₹{sl_5pct:.2f}){dz_plan}. Targets: T1 ₹{final_t1:.2f} | T2 ₹{final_t2:.2f} | T3 ₹{final_t3:.2f} | T4 ₹{final_t4:.2f}. Trail stop-loss along Supertrend and let winner run."
 
         # Rule 4: Actionable Buy Setup (Standard Swing: Price above Daily 50 EMA + Supertrend Green)
         else:
@@ -906,7 +935,9 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             reasons.append(f"Supertrend (10, 3) is Bullish Green at ₹{curr_st:.2f} (active trend support).")
             reasons.append(f"Favorable upside to Price Action High (₹{swing_high:.2f}, +{dist_to_swing_high_pct}%) and ATH (₹{high_52w:.2f}, +{dist_to_ath_pct}%).")
             reasons.append(f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}.")
-            action_plan = f"BUY at ₹{curr_close:.2f}. Set Stop-Loss at Supertrend (₹{suggested_sl:.2f}, -{risk_pct:.1f}%). (5% Rule SL: ₹{sl_5pct:.2f}). Targets: T1 ₹{final_t1:.2f} | T2 ₹{final_t2:.2f} | T3 ₹{final_t3:.2f} | T4 ₹{final_t4:.2f}. Exit when Supertrend turns Red or targets are achieved."
+            reasons.append(f"{dz_sl['text']}.")
+            dz_plan = f" (Dan Zanger SL: ₹{dz_sl['sl']:.2f} - Prev Low {dz_sl['prev_date']})" if dz_sl["found"] else ""
+            action_plan = f"BUY at ₹{curr_close:.2f}. Set Stop-Loss at Supertrend (₹{suggested_sl:.2f}, -{risk_pct:.1f}%). (5% Rule SL: ₹{sl_5pct:.2f}){dz_plan}. Targets: T1 ₹{final_t1:.2f} | T2 ₹{final_t2:.2f} | T3 ₹{final_t3:.2f} | T4 ₹{final_t4:.2f}. Exit when Supertrend turns Red or targets are achieved."
 
         return {
             **base_result,

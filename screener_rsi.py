@@ -326,14 +326,15 @@ def analyze_rsi_stock(item: dict) -> dict:
     except Exception as e:
         return None
 
-def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict]:
+def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict, dict]:
     """
     1. Resolves verified Industry & Sub-Industry for every qualified RS > 80 stock.
     2. Computes Composite RS Rating (81-99 percentile across the RS>80 pool) and alpha vs Nifty 50.
     3. Aggregates Blooming Industries ranked by Bloom Score (RS Strength + Breadth) and picks the #1 Leader in each.
+    4. Aggregates Daily & Weekly Sector Rotation groups (stocks moving up today & over the past week) with next-move leaders.
     """
     if not qualified:
-        return qualified, [], {}
+        return qualified, [], {}, {"sectors": [], "benchmark": {"nifty_1d": 0.0, "nifty_1w": 0.0}}
 
     # 1. Resolve verified industries cleanly
     try:
@@ -345,13 +346,34 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict]
     except Exception:
         ind_map = {}
 
-    # 2. Fetch Nifty 50 3M/6M return benchmark once for exact RS vs Nifty alpha
+    # 2. Fetch Nifty 50 1D/1W/3M return benchmark once for exact RS & rotation alpha
+    nifty_day_pct = 0.0
+    nifty_week_pct = 0.0
     nifty_roc60 = 0.0
     try:
-        df_nifty = fetch_stock_data("^NSEI", range_str="1y", interval="1d")
-        if df_nifty is not None and len(df_nifty) >= 62 and "roc60" in df_nifty.columns:
-            nifty_roc60 = safe_num(df_nifty["roc60"].iloc[-1], 0.0, 2)
+        import requests
+        r_idx = requests.get(
+            "https://query1.finance.yahoo.com/v8/finance/chart/%5ENSEI?range=1y&interval=1d",
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=(3, 4),
+        )
+        if r_idx.status_code == 200:
+            res_list = (r_idx.json().get("chart") or {}).get("result") or []
+            if res_list:
+                q_closes = [c for c in ((res_list[0].get("indicators") or {}).get("quote") or [{}])[0].get("close", []) if c is not None]
+                if len(q_closes) >= 2:
+                    n_curr = float(q_closes[-1])
+                    n_prev = float(q_closes[-2])
+                    n_wbase = float(q_closes[-6] if len(q_closes) >= 6 else q_closes[0])
+                    if n_prev > 0:
+                        nifty_day_pct = round(((n_curr / n_prev) - 1.0) * 100.0, 2)
+                    if n_wbase > 0:
+                        nifty_week_pct = round(((n_curr / n_wbase) - 1.0) * 100.0, 2)
+                if len(q_closes) >= 61 and float(q_closes[-61]) > 0:
+                    nifty_roc60 = round(((float(q_closes[-1]) / float(q_closes[-61])) - 1.0) * 100.0, 2)
     except Exception:
+        nifty_day_pct = 0.0
+        nifty_week_pct = 0.0
         nifty_roc60 = 0.0
 
     # 3. Assign Industry + RS vs Nifty + RS Rating (81-99)
@@ -412,12 +434,23 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict]
 
         def _compact_stock(x):
             fund = x.get("fundamentals") or {}
+            day_chg = round(float(x.get("day_chg_pct", 0.0) or 0.0), 2)
+            week_chg = round(float(x.get("week_chg_pct", 0.0) or 0.0), 2)
+            gap_52w = round(float(x.get("pct_from_52w_high", 0.0) or 0.0), 1)
+            vol_r = round(float(x.get("volume_ratio", 1.0) or 1.0), 2)
+            rs_rat = int(x.get("rs_rating", 85) or 85)
             return {
                 "symbol": x.get("symbol"),
                 "name": x.get("name"),
                 "sub_industry": x.get("sub_industry", ind),
                 "current_price": x.get("current_price"),
-                "rs_rating": x.get("rs_rating", 85),
+                "day_chg_pct": day_chg,
+                "week_chg_pct": week_chg,
+                "moved_up_today": day_chg > 0,
+                "moved_up_week": week_chg > 0,
+                "volume_ratio": vol_r,
+                "pct_from_52w_high": gap_52w,
+                "rs_rating": rs_rat,
                 "rs_composite": x.get("rs_composite", 0.0),
                 "rs_vs_nifty_3m": x.get("rs_vs_nifty_3m", 0.0),
                 "rsi14": x.get("rsi14", 0.0),
@@ -462,7 +495,151 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict]
         "leader_roc60": (top_ind.get("leader") or {}).get("roc60", 0.0),
     }
 
-    return qualified, industry_leaders, top_summary
+    # 5. Daily & Weekly Sector Rotation Engine
+    sector_rotation_list = []
+    for g in industry_leaders:
+        sec_name = g["industry"]
+        stocks_compact = list(g.get("stocks", []))
+        cnt = len(stocks_compact)
+        if cnt == 0:
+            continue
+
+        up_today = sorted(
+            [st for st in stocks_compact if st["day_chg_pct"] > 0],
+            key=lambda st: (st["day_chg_pct"], st["volume_ratio"], st["rs_rating"]),
+            reverse=True,
+        )
+        up_week = sorted(
+            [st for st in stocks_compact if st["week_chg_pct"] > 0],
+            key=lambda st: (st["week_chg_pct"], st["day_chg_pct"], st["rs_rating"]),
+            reverse=True,
+        )
+
+        up_today_cnt = len(up_today)
+        up_week_cnt = len(up_week)
+        up_today_breadth = round((up_today_cnt / cnt) * 100.0, 1)
+        up_week_breadth = round((up_week_cnt / cnt) * 100.0, 1)
+
+        avg_day_all = round(sum(st["day_chg_pct"] for st in stocks_compact) / cnt, 2)
+        avg_day_gainers = round(sum(st["day_chg_pct"] for st in up_today) / up_today_cnt, 2) if up_today_cnt else 0.0
+        avg_week_all = round(sum(st["week_chg_pct"] for st in stocks_compact) / cnt, 2)
+        avg_week_gainers = round(sum(st["week_chg_pct"] for st in up_week) / up_week_cnt, 2) if up_week_cnt else 0.0
+
+        day_alpha_vs_nifty = round(avg_day_all - nifty_day_pct, 2)
+        week_alpha_vs_nifty = round(avg_week_all - nifty_week_pct, 2)
+
+        # Daily & Weekly rotation scores prioritize breadth of gainers + strength of move
+        if up_today_cnt > 0:
+            daily_rot_score = round(
+                (up_today_cnt * 3.0)
+                + (up_today_breadth * 0.15)
+                + (avg_day_gainers * 4.0)
+                + (max(avg_day_all, -5.0) * 2.0),
+                1,
+            )
+        else:
+            daily_rot_score = round(avg_day_all * 2.0, 1)
+
+        if up_week_cnt > 0:
+            weekly_rot_score = round(
+                (up_week_cnt * 2.5)
+                + (up_week_breadth * 0.15)
+                + (avg_week_gainers * 1.8)
+                + (max(avg_week_all, -10.0) * 1.0),
+                1,
+            )
+        else:
+            weekly_rot_score = round(avg_week_all, 1)
+
+        all_by_day = sorted(stocks_compact, key=lambda st: (st["day_chg_pct"], st["volume_ratio"], st["rs_rating"]), reverse=True)
+        all_by_week = sorted(stocks_compact, key=lambda st: (st["week_chg_pct"], st["day_chg_pct"], st["rs_rating"]), reverse=True)
+
+        daily_leader = up_today[0] if up_today else all_by_day[0]
+        weekly_leader = up_week[0] if up_week else all_by_week[0]
+
+        # "Ready to Move" coiled peer inside a rising sector (high RS, near 52W highs, not overextended today)
+        coiled_candidates = sorted(
+            [
+                st for st in stocks_compact
+                if st["symbol"] != daily_leader["symbol"]
+                and st["rs_rating"] >= 84
+                and st["pct_from_52w_high"] <= 12.0
+                and -1.5 <= st["day_chg_pct"] <= 2.5
+                and (st["week_chg_pct"] >= 0 or st["roc20"] > 0)
+            ],
+            key=lambda st: (st["rs_rating"], -st["pct_from_52w_high"], st["week_chg_pct"]),
+            reverse=True,
+        )
+        next_mover = coiled_candidates[0] if coiled_candidates else None
+
+        # Tag each stock's rotation role cleanly
+        tagged_stocks = []
+        for st in all_by_day:
+            st_copy = dict(st)
+            if st["symbol"] == daily_leader["symbol"] and st["day_chg_pct"] > 0:
+                st_copy["rotation_role"] = "TODAY LEADER"
+            elif st["symbol"] == weekly_leader["symbol"] and st["week_chg_pct"] > 0:
+                st_copy["rotation_role"] = "WEEKLY LEADER"
+            elif next_mover and st["symbol"] == next_mover["symbol"] and (up_today_cnt > 0 or up_week_cnt > 0):
+                st_copy["rotation_role"] = "READY TO MOVE"
+            elif st["day_chg_pct"] > 0 and st["week_chg_pct"] > 0:
+                st_copy["rotation_role"] = "DUAL MOVER (1D+1W)"
+            elif st["day_chg_pct"] > 0:
+                st_copy["rotation_role"] = "UP TODAY"
+            elif st["week_chg_pct"] > 0:
+                st_copy["rotation_role"] = "WEEKLY GAINER"
+            else:
+                st_copy["rotation_role"] = "CONSOLIDATING"
+            tagged_stocks.append(st_copy)
+
+        sector_rotation_list.append({
+            "sector": sec_name,
+            "total_stocks": cnt,
+            "up_today_count": up_today_cnt,
+            "up_today_breadth_pct": up_today_breadth,
+            "avg_day_all": avg_day_all,
+            "avg_day_gainers": avg_day_gainers,
+            "day_alpha_vs_nifty": day_alpha_vs_nifty,
+            "daily_rotation_score": daily_rot_score,
+            "up_week_count": up_week_cnt,
+            "up_week_breadth_pct": up_week_breadth,
+            "avg_week_all": avg_week_all,
+            "avg_week_gainers": avg_week_gainers,
+            "week_alpha_vs_nifty": week_alpha_vs_nifty,
+            "weekly_rotation_score": weekly_rot_score,
+            "avg_rs_rating": g["avg_rs_rating"],
+            "daily_leader": daily_leader,
+            "weekly_leader": weekly_leader,
+            "next_mover": next_mover,
+            "stocks": tagged_stocks,
+        })
+
+    by_daily_rot = sorted(
+        sector_rotation_list,
+        key=lambda r: (1 if r["up_today_count"] > 0 else 0, r["daily_rotation_score"], r["avg_day_gainers"]),
+        reverse=True,
+    )
+    by_weekly_rot = sorted(
+        sector_rotation_list,
+        key=lambda r: (1 if r["up_week_count"] > 0 else 0, r["weekly_rotation_score"], r["avg_week_gainers"]),
+        reverse=True,
+    )
+
+    sector_rotation_payload = {
+        "benchmark": {
+            "nifty_1d": nifty_day_pct,
+            "nifty_1w": nifty_week_pct,
+            "nifty_3m": nifty_roc60,
+            "total_up_today": sum(1 for s in qualified if float(s.get("day_chg_pct", 0.0) or 0.0) > 0),
+            "total_up_week": sum(1 for s in qualified if float(s.get("week_chg_pct", 0.0) or 0.0) > 0),
+            "total_universe": len(qualified),
+        },
+        "top_daily_sector": by_daily_rot[0] if by_daily_rot else None,
+        "top_weekly_sector": by_weekly_rot[0] if by_weekly_rot else None,
+        "sectors": by_daily_rot,
+    }
+
+    return qualified, industry_leaders, top_summary, sector_rotation_payload
 
 
 MIN_RS_AVG_VOLUME = 100000  # Minimum 100k average daily shares traded (20-day SMA)
@@ -484,6 +661,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
                     if (
                         cached_data.get("signals")
                         and cached_data.get("industry_leaders")
+                        and cached_data.get("sector_rotation")
                         and cached_data.get("strategy") == "Relative Strength > 80"
                         and cached_data.get("min_avg_volume") == MIN_RS_AVG_VOLUME
                     ):
@@ -508,7 +686,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
                     r["confidence_label"] = "RS > 80 LEADER" if r.get("confidence_score", 0) >= 6 else "RS > 80 + GROWTH"
                     qualified.append(r)
 
-    qualified, industry_leaders, top_blooming = enrich_rs_metrics_and_industries(qualified)
+    qualified, industry_leaders, top_blooming, sector_rotation = enrich_rs_metrics_and_industries(qualified)
     qualified.sort(key=lambda x: (float(x.get("rs_rating", 81)), float(x.get("rs_composite", 0.0))), reverse=True)
     t_elapsed = round(time.time() - t_start, 2)
 
@@ -531,6 +709,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
         "total_triggers_found": len(qualified),
         "industry_leaders": industry_leaders,
         "top_blooming_industry": top_blooming,
+        "sector_rotation": sector_rotation,
         "signals": qualified,
         "summary": {
             "total_candidates_passed_all": len(qualified),

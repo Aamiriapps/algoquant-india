@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
@@ -10,11 +11,14 @@
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
     <!-- FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4.2">
+    <link rel="stylesheet" href="style.css?v=4.5">
 </head>
+
 <body>
     <!-- Top Navigation Bar -->
     <header class="app-header">
@@ -26,9 +30,11 @@
                 <div>
                     <div class="brand-title">
                         <span class="gradient-text">ALGOQUANT</span> INDIA
-                        <span class="market-badge" id="market-status-indicator"><span class="pulse-dot"></span> NSE LIVE</span>
+                        <span class="market-badge" id="market-status-indicator"><span class="pulse-dot"></span> NSE
+                            LIVE</span>
                     </div>
-                    <div class="brand-subtitle" id="header-strategy-subtitle">Daily 50 EMA & Intraday 200 EMA + Supertrend + ADX + MACD [Pro v2]</div>
+                    <div class="brand-subtitle" id="header-strategy-subtitle">Daily 50 EMA & Intraday 200 EMA +
+                        Supertrend + ADX + MACD [Pro v2]</div>
                 </div>
             </div>
 
@@ -72,6 +78,14 @@
                     </div>
                 </button>
 
+                <button class="nav-section-btn" data-mode="zanger" id="btn-mode-zanger">
+                    <i class="fa-solid fa-trophy" style="color: var(--accent-gold);"></i>
+                    <div>
+                        <div class="nav-btn-title">Dan Zanger Lab</div>
+                        <div class="nav-btn-desc">Chart Patterns &bull; Ready to Move &bull; Tight Risk</div>
+                    </div>
+                </button>
+
                 <button class="nav-section-btn" data-mode="intraday" id="btn-mode-intraday">
                     <i class="fa-solid fa-bolt-lightning"></i>
                     <div>
@@ -90,8 +104,10 @@
             </div>
 
             <div class="header-actions">
-                <button id="btn-refresh-universe" class="btn btn-secondary" title="Auto-discover hot momentum stocks across NSE without hardcoded lists">
-                    <i class="fa-solid fa-arrows-rotate text-cyan"></i> <span id="btn-universe-text">Auto-Refresh Momentum</span>
+                <button id="btn-refresh-universe" class="btn btn-secondary"
+                    title="Auto-discover hot momentum stocks across NSE without hardcoded lists">
+                    <i class="fa-solid fa-arrows-rotate text-cyan"></i> <span id="btn-universe-text">Auto-Refresh
+                        Momentum</span>
                 </button>
                 <button id="btn-export-csv" class="btn btn-secondary">
                     <i class="fa-solid fa-file-arrow-down"></i> Export CSV
@@ -108,189 +124,231 @@
         <div id="screener-view">
             <!-- Strategy Description Banner -->
             <section class="strategy-banner" id="strategy-banner">
-            <div class="banner-grid">
-                <div class="banner-item">
-                    <span class="banner-label">Active Mode:</span>
-                    <span class="banner-val highlight-cyan" id="banner-mode-val">Daily Swing Strategy [BUY ONLY]</span>
+                <div class="banner-grid">
+                    <div class="banner-item">
+                        <span class="banner-label">Active Mode:</span>
+                        <span class="banner-val highlight-cyan" id="banner-mode-val">Daily Swing Strategy [BUY
+                            ONLY]</span>
+                    </div>
+                    <div class="banner-item">
+                        <span class="banner-label">Trading Strategy:</span>
+                        <span class="banner-val highlight-green">NSE Cash Delivery &bull; Long Only &bull; Zero Short
+                            Risk</span>
+                    </div>
+                    <div class="banner-item">
+                        <span class="banner-label">Dynamic Universe:</span>
+                        <span class="banner-val" id="banner-universe-val">Dynamic NSE Universe (No Hardcoded
+                            Lists)</span>
+                    </div>
+                    <div class="banner-item">
+                        <span class="banner-label">Pro Accuracy:</span>
+                        <span class="banner-val highlight-gold">7-Filter Institutional Confidence System (Score
+                            7/7)</span>
+                    </div>
                 </div>
-                <div class="banner-item">
-                    <span class="banner-label">Trading Strategy:</span>
-                    <span class="banner-val highlight-green">NSE Cash Delivery &bull; Long Only &bull; Zero Short Risk</span>
-                </div>
-                <div class="banner-item">
-                    <span class="banner-label">Dynamic Universe:</span>
-                    <span class="banner-val" id="banner-universe-val">Dynamic NSE Universe (No Hardcoded Lists)</span>
-                </div>
-                <div class="banner-item">
-                    <span class="banner-label">Pro Accuracy:</span>
-                    <span class="banner-val highlight-gold">7-Filter Institutional Confidence System (Score 7/7)</span>
-                </div>
-            </div>
-        </section>
+            </section>
 
-        <!-- KPI Metrics Grid -->
-        <section class="kpi-grid">
-            <div class="kpi-card" id="kpi-total-card">
-                <div class="kpi-icon icon-blue"><i class="fa-solid fa-building-columns"></i></div>
-                <div class="kpi-info">
-                    <div class="kpi-label">Universe Monitored</div>
-                    <div class="kpi-value" id="kpi-total-scanned">--</div>
-                    <div class="kpi-sub">Nifty 500 Universe</div>
-                </div>
-            </div>
-
-            <div class="kpi-card" id="kpi-triggers-card">
-                <div class="kpi-icon icon-purple"><i class="fa-solid fa-bolt"></i></div>
-                <div class="kpi-info">
-                    <div class="kpi-label" id="kpi-triggers-label">Swing Crossovers</div>
-                    <div class="kpi-value" id="kpi-total-triggers">--</div>
-                    <div class="kpi-sub" id="kpi-triggers-sub">Fresh triggers found</div>
-                </div>
-            </div>
-
-            <div class="kpi-card kpi-highlight" id="kpi-actionable-card">
-                <div class="kpi-icon icon-green"><i class="fa-solid fa-circle-check"></i></div>
-                <div class="kpi-info">
-                    <div class="kpi-label">Actionable Entries (Now)</div>
-                    <div class="kpi-value text-green" id="kpi-actionable-count">--</div>
-                    <div class="kpi-sub">Ready to enter within safe risk</div>
-                </div>
-            </div>
-
-            <div class="kpi-card" id="kpi-unsuitable-card">
-                <div class="kpi-icon icon-amber"><i class="fa-solid fa-triangle-exclamation"></i></div>
-                <div class="kpi-info">
-                    <div class="kpi-label">Not Suitable / Avoid</div>
-                    <div class="kpi-value text-amber" id="kpi-unsuitable-count">--</div>
-                    <div class="kpi-sub">Overextended / Invalidated</div>
-                </div>
-            </div>
-
-            <div class="kpi-card" id="kpi-pro-card">
-                <div class="kpi-icon icon-gold"><i class="fa-solid fa-gem"></i></div>
-                <div class="kpi-info">
-                    <div class="kpi-label">Enhanced Pro Setups</div>
-                    <div class="kpi-value text-gold" id="kpi-pro-count">--</div>
-                    <div class="kpi-sub">Volume Spike + Trend Aligned</div>
-                </div>
-            </div>
-        </section>
-
-        <!-- Strategy Tabs & Filters Bar -->
-        <section class="controls-panel">
-            <div class="strategy-tabs">
-                <button class="strategy-tab active" data-tab="core" id="tab-core-btn">
-                    <i class="fa-solid fa-sliders"></i> <span id="tab-core-label">Core Setup (50 EMA + Supertrend 10,3)</span>
-                </button>
-                <button class="strategy-tab" data-tab="enhanced" id="tab-enhanced-btn">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> Enhanced Pro Algo (Volume Breakout + Alignment)
-                </button>
-                <button class="strategy-tab hidden" data-tab="industries" id="tab-industries-btn">
-                    <i class="fa-solid fa-fire-flame-curved" style="color: var(--accent-gold);"></i> <span>Blooming Industries &amp; Leaders</span>
-                </button>
-            </div>
-
-            <div class="filters-row">
-                <div class="search-box">
-                    <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="text" id="input-search" placeholder="Search Nifty 500 (e.g. RELIANCE, ADANI, TATA, HDFC, HAL)...">
+            <!-- KPI Metrics Grid -->
+            <section class="kpi-grid">
+                <div class="kpi-card" id="kpi-total-card">
+                    <div class="kpi-icon icon-blue"><i class="fa-solid fa-building-columns"></i></div>
+                    <div class="kpi-info">
+                        <div class="kpi-label">Universe Monitored</div>
+                        <div class="kpi-value" id="kpi-total-scanned">--</div>
+                        <div class="kpi-sub">Nifty 500 Universe</div>
+                    </div>
                 </div>
 
-                <div class="filter-pills" id="filter-pills-container">
-                    <button class="pill pill-actionable active" data-filter="actionable">
-                        <i class="fa-solid fa-circle-check text-green"></i> Actionable Only (Qualified Setups)
+                <div class="kpi-card" id="kpi-triggers-card">
+                    <div class="kpi-icon icon-purple"><i class="fa-solid fa-bolt"></i></div>
+                    <div class="kpi-info">
+                        <div class="kpi-label" id="kpi-triggers-label">Swing Crossovers</div>
+                        <div class="kpi-value" id="kpi-total-triggers">--</div>
+                        <div class="kpi-sub" id="kpi-triggers-sub">Fresh triggers found</div>
+                    </div>
+                </div>
+
+                <div class="kpi-card kpi-highlight" id="kpi-actionable-card">
+                    <div class="kpi-icon icon-green"><i class="fa-solid fa-circle-check"></i></div>
+                    <div class="kpi-info">
+                        <div class="kpi-label">Actionable Entries (Now)</div>
+                        <div class="kpi-value text-green" id="kpi-actionable-count">--</div>
+                        <div class="kpi-sub">Ready to enter within safe risk</div>
+                    </div>
+                </div>
+
+                <div class="kpi-card" id="kpi-unsuitable-card">
+                    <div class="kpi-icon icon-amber"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                    <div class="kpi-info">
+                        <div class="kpi-label">Not Suitable / Avoid</div>
+                        <div class="kpi-value text-amber" id="kpi-unsuitable-count">--</div>
+                        <div class="kpi-sub">Overextended / Invalidated</div>
+                    </div>
+                </div>
+
+                <div class="kpi-card" id="kpi-pro-card">
+                    <div class="kpi-icon icon-gold"><i class="fa-solid fa-gem"></i></div>
+                    <div class="kpi-info">
+                        <div class="kpi-label">Enhanced Pro Setups</div>
+                        <div class="kpi-value text-gold" id="kpi-pro-count">--</div>
+                        <div class="kpi-sub">Volume Spike + Trend Aligned</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Strategy Tabs & Filters Bar -->
+            <section class="controls-panel">
+                <div class="strategy-tabs">
+                    <button class="strategy-tab active" data-tab="core" id="tab-core-btn">
+                        <i class="fa-solid fa-sliders"></i> <span id="tab-core-label">Core Setup (50 EMA + Supertrend
+                            10,3)</span>
                     </button>
-                    <button class="pill" data-filter="all">All Signals (Include Overextended)</button>
-                    <button class="pill pill-unsuitable" data-filter="not_suitable">
-                        <i class="fa-solid fa-shield-halved"></i> Not Suitable / Wait
+                    <button class="strategy-tab" data-tab="enhanced" id="tab-enhanced-btn">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Enhanced Pro Algo (Volume Breakout + Alignment)
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="industries" id="tab-industries-btn">
+                        <i class="fa-solid fa-fire-flame-curved" style="color: var(--accent-gold);"></i> <span>Blooming
+                            Industries &amp; Leaders</span>
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="sector_rotation" id="tab-sector-rotation-btn">
+                        <i class="fa-solid fa-arrows-spin text-green"></i> <span>Sector Rotation (Daily &amp;
+                            Weekly)</span>
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="zanger_ready" id="tab-zanger-ready-btn">
+                        <i class="fa-solid fa-crosshairs text-cyan"></i> <span>Ready to Move (Coiled)</span>
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="zanger_breakout" id="tab-zanger-breakout-btn">
+                        <i class="fa-solid fa-bolt text-green"></i> <span>Breakouts Triggered (Now)</span>
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="zanger_all" id="tab-zanger-all-btn">
+                        <i class="fa-solid fa-layer-group"></i> <span>All Pattern Setups</span>
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="zanger_playbook" id="tab-zanger-playbook-btn">
+                        <i class="fa-solid fa-book-open" style="color: var(--accent-gold);"></i> <span>Zanger Rules &amp;
+                            News</span>
                     </button>
                 </div>
 
-                <div class="sort-selector-wrap" id="sort-selector-wrap" style="display: flex; align-items: center; gap: 0.5rem; margin-left: auto;">
-                    <label for="select-sort" style="font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 0.35rem; white-space: nowrap;">
-                        <i class="fa-solid fa-arrow-down-wide-short text-cyan"></i> Sort:
-                    </label>
-                    <select id="select-sort" class="form-control" style="background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 8px; padding: 0.38rem 0.65rem; font-size: 0.8rem; font-weight: 600; cursor: pointer;">
-                        <option value="rs_desc">RS Rating: High to Low (Best RS)</option>
-                        <option value="rs_asc">RS Rating: Low to High</option>
-                        <option value="rs_comp_desc">RS Composite Score: High to Low</option>
-                        <option value="rs_comp_asc">RS Composite Score: Low to High</option>
-                        <option value="roc60_desc">3M Relative Strength: High to Low</option>
-                        <option value="roc20_desc">1M Momentum (ROC20): High to Low</option>
-                        <option value="rsi_desc">RSI: High to Low</option>
-                        <option value="rsi_asc">RSI: Low to High</option>
-                        <option value="rsi_near_50">Daily RSI: Near 50</option>
-                        <option value="roce_desc">ROCE %: High to Low</option>
-                        <option value="np_growth_desc">Net Profit Growth: High to Low</option>
-                        <option value="sales_growth_desc">Sales Growth: High to Low</option>
-                        <option value="price_desc">CMP: High to Low</option>
-                        <option value="price_asc">CMP: Low to High</option>
-                        <option value="default">Default Setup Priority</option>
-                    </select>
-                </div>
-            </div>
-        </section>
+                <div class="filters-row">
+                    <div class="search-box">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input type="text" id="input-search"
+                            placeholder="Search Nifty 500 (e.g. RELIANCE, ADANI, TATA, HDFC, HAL)...">
+                    </div>
 
-        <!-- Pro Strategy Explanation Callout (Shown when Enhanced tab is active) -->
-        <div id="enhanced-explainer" class="pro-explainer-card hidden">
-            <div class="pro-explainer-header">
-                <div class="pro-badge"><i class="fa-solid fa-crown"></i> QUANTITATIVE PRO ENHANCEMENT SUITE</div>
-                <div class="pro-subtitle" id="pro-explainer-sub">Institutional rules applied to Nifty 500 companies to avoid false whipsaws</div>
-            </div>
-            <div class="pro-grid">
-                <div class="pro-col">
-                    <div class="col-title"><i class="fa-solid fa-compass"></i> Trend Structure</div>
-                    <p id="pro-col-trend-desc">Ensures price and moving averages are in secular alignment. Never buy counter-trend traps.</p>
-                </div>
-                <div class="pro-col">
-                    <div class="col-title"><i class="fa-solid fa-chart-column"></i> Volume Expansion Filter</div>
-                    <p>Trigger volume must exceed 20-period Volume SMA. Confirms institutional accumulation over retail noise.</p>
-                </div>
-                <div class="pro-col">
-                    <div class="col-title"><i class="fa-solid fa-gauge-high"></i> RSI Momentum Corridor</div>
-                    <p>RSI between 42 and 68. Prevents buying at overbought exhaustion while ensuring momentum has room to run.</p>
-                </div>
-                <div class="pro-col">
-                    <div class="col-title"><i class="fa-solid fa-shield-halved"></i> Strict Risk / Reward</div>
-                    <p>Pre-calculated Stop-Loss at Supertrend/EMA, Target 1 (1:1.5 RR - book 50% & trail), Target 2 (1:2.5 RR runner).</p>
-                </div>
-            </div>
-        </div>
+                    <div class="filter-pills" id="filter-pills-container">
+                        <button class="pill pill-actionable active" data-filter="actionable">
+                            <i class="fa-solid fa-circle-check text-green"></i> Actionable Only (Qualified Setups)
+                        </button>
+                        <button class="pill" data-filter="all">All Signals (Include Overextended)</button>
+                        <button class="pill pill-unsuitable" data-filter="not_suitable">
+                            <i class="fa-solid fa-shield-halved"></i> Not Suitable / Wait
+                        </button>
+                    </div>
 
-        <!-- Signals Table Section -->
-        <section class="signals-section">
-            <div class="section-header">
-                <div>
-                    <h2 class="section-title" id="signals-table-heading">NSE Nifty 500 (Daily Timeframe)</h2>
-                    <p class="section-desc" id="signals-table-desc">Real-time scan across Nifty 500 & High-Beta Momentum Leaders with 7-factor Pro Confirmation</p>
+                    <div class="sort-selector-wrap" id="sort-selector-wrap"
+                        style="display: flex; align-items: center; gap: 0.5rem; margin-left: auto;">
+                        <label for="select-sort"
+                            style="font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 0.35rem; white-space: nowrap;">
+                            <i class="fa-solid fa-arrow-down-wide-short text-cyan"></i> Sort:
+                        </label>
+                        <select id="select-sort" class="form-control"
+                            style="background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 8px; padding: 0.38rem 0.65rem; font-size: 0.8rem; font-weight: 600; cursor: pointer;">
+                            <option value="rs_desc">RS Rating: High to Low (Best RS)</option>
+                            <option value="rs_asc">RS Rating: Low to High</option>
+                            <option value="day_chg_desc">Daily Move (1D %): High to Low</option>
+                            <option value="week_chg_desc">Weekly Move (1W %): High to Low</option>
+                            <option value="zanger_score_desc">Zanger Score: Best Setups First</option>
+                            <option value="pivot_near">Closest to Pivot Breakout</option>
+                            <option value="rs_comp_desc">RS Composite Score: High to Low</option>
+                            <option value="rs_comp_asc">RS Composite Score: Low to High</option>
+                            <option value="roc60_desc">3M Relative Strength: High to Low</option>
+                            <option value="roc20_desc">1M Momentum (ROC20): High to Low</option>
+                            <option value="rsi_desc">RSI: High to Low</option>
+                            <option value="rsi_asc">RSI: Low to High</option>
+                            <option value="rsi_near_50">Daily RSI: Near 50</option>
+                            <option value="roce_desc">ROCE %: High to Low</option>
+                            <option value="np_growth_desc">Net Profit Growth: High to Low</option>
+                            <option value="sales_growth_desc">Sales Growth: High to Low</option>
+                            <option value="price_desc">CMP: High to Low</option>
+                            <option value="price_asc">CMP: Low to High</option>
+                            <option value="default">Default Setup Priority</option>
+                        </select>
+                    </div>
                 </div>
-                <div class="legend">
-                    <span class="legend-item"><span class="badge badge-success">ACTIONABLE ENTRY</span> Safe entry zone & risk</span>
-                    <span class="legend-item"><span class="badge badge-warning">OVEREXTENDED</span> Chasing risk; price surged</span>
-                    <span class="legend-item"><span class="badge badge-danger">INVALIDATED</span> Broken back below EMA/ST</span>
-                    <span class="legend-item"><span class="badge badge-amber">RISK TOO WIDE</span> Exceeds risk tolerance</span>
+            </section>
+
+            <!-- Pro Strategy Explanation Callout (Shown when Enhanced tab is active) -->
+            <div id="enhanced-explainer" class="pro-explainer-card hidden">
+                <div class="pro-explainer-header">
+                    <div class="pro-badge"><i class="fa-solid fa-crown"></i> QUANTITATIVE PRO ENHANCEMENT SUITE</div>
+                    <div class="pro-subtitle" id="pro-explainer-sub">Institutional rules applied to Nifty 500 companies
+                        to avoid false whipsaws</div>
+                </div>
+                <div class="pro-grid">
+                    <div class="pro-col">
+                        <div class="col-title"><i class="fa-solid fa-compass"></i> Trend Structure</div>
+                        <p id="pro-col-trend-desc">Ensures price and moving averages are in secular alignment. Never buy
+                            counter-trend traps.</p>
+                    </div>
+                    <div class="pro-col">
+                        <div class="col-title"><i class="fa-solid fa-chart-column"></i> Volume Expansion Filter</div>
+                        <p>Trigger volume must exceed 20-period Volume SMA. Confirms institutional accumulation over
+                            retail noise.</p>
+                    </div>
+                    <div class="pro-col">
+                        <div class="col-title"><i class="fa-solid fa-gauge-high"></i> RSI Momentum Corridor</div>
+                        <p>RSI between 42 and 68. Prevents buying at overbought exhaustion while ensuring momentum has
+                            room to run.</p>
+                    </div>
+                    <div class="pro-col">
+                        <div class="col-title"><i class="fa-solid fa-shield-halved"></i> Strict Risk / Reward</div>
+                        <p>Pre-calculated Stop-Loss at Supertrend/EMA, Target 1 (1:1.5 RR - book 50% & trail), Target 2
+                            (1:2.5 RR runner).</p>
+                    </div>
                 </div>
             </div>
 
-            <!-- Loading Spinner -->
-            <div id="loading-spinner" class="loading-container">
-                <div class="spinner"></div>
-                <div class="loading-text" id="loading-text">Scanning Nifty 500 Indian Stocks in parallel...</div>
-                <div class="loading-sub" id="loading-sub">Calculating indicators and real-time entry suitability</div>
-            </div>
+            <!-- Signals Table Section -->
+            <section class="signals-section">
+                <div class="section-header">
+                    <div>
+                        <h2 class="section-title" id="signals-table-heading">NSE Nifty 500 (Daily Timeframe)</h2>
+                        <p class="section-desc" id="signals-table-desc">Real-time scan across Nifty 500 & High-Beta
+                            Momentum Leaders with 7-factor Pro Confirmation</p>
+                    </div>
+                    <div class="legend">
+                        <span class="legend-item"><span class="badge badge-success">ACTIONABLE ENTRY</span> Safe entry
+                            zone & risk</span>
+                        <span class="legend-item"><span class="badge badge-warning">OVEREXTENDED</span> Chasing risk;
+                            price surged</span>
+                        <span class="legend-item"><span class="badge badge-danger">INVALIDATED</span> Broken back below
+                            EMA/ST</span>
+                        <span class="legend-item"><span class="badge badge-amber">RISK TOO WIDE</span> Exceeds risk
+                            tolerance</span>
+                    </div>
+                </div>
 
-            <!-- Empty State -->
-            <div id="empty-state" class="empty-container hidden">
-                <i class="fa-solid fa-filter-circle-xmark empty-icon"></i>
-                <div class="empty-title">No matching stocks found</div>
-                <div class="empty-desc">Try clearing your search query or selecting "All Triggers".</div>
-            </div>
+                <!-- Loading Spinner -->
+                <div id="loading-spinner" class="loading-container">
+                    <div class="spinner"></div>
+                    <div class="loading-text" id="loading-text">Scanning Nifty 500 Indian Stocks in parallel...</div>
+                    <div class="loading-sub" id="loading-sub">Calculating indicators and real-time entry suitability
+                    </div>
+                </div>
 
-            <!-- Cards / Table Container -->
-            <div id="signals-container" class="signals-list">
-                <!-- Dynamically populated by app.js -->
-            </div>
-        </section>
+                <!-- Empty State -->
+                <div id="empty-state" class="empty-container hidden">
+                    <i class="fa-solid fa-filter-circle-xmark empty-icon"></i>
+                    <div class="empty-title">No matching stocks found</div>
+                    <div class="empty-desc">Try clearing your search query or selecting "All Triggers".</div>
+                </div>
+
+                <!-- Cards / Table Container -->
+                <div id="signals-container" class="signals-list">
+                    <!-- Dynamically populated by app.js -->
+                </div>
+            </section>
         </div>
         <!-- END SCREENER VIEW -->
 
@@ -302,7 +360,10 @@
                     <div class="p-hero-badge"><i class="fa-solid fa-crown"></i> PRO SWING TRADING SYSTEM</div>
                     <h1 class="p-hero-title">Systematic Swing Portfolio & Real-Time Technical Engine</h1>
                     <p class="p-hero-desc">
-                        Strict Long-Only Daily Swing Architecture (Daily Close > 50 EMA & Supertrend Bullish Green). Enter any stock for instant Buy Entry feasibility. Exit signals are strictly triggered when <strong>Supertrend asks to Sell</strong>. When stocks hit <strong>All-Time High (ATH)</strong>, ride the <strong>Blue Sky Momentum Breakout</strong> with Supertrend trailing Stop-Loss.
+                        Strict Long-Only Daily Swing Architecture (Daily Close > 50 EMA & Supertrend Bullish Green).
+                        Enter any stock for instant Buy Entry feasibility. Exit signals are strictly triggered when
+                        <strong>Supertrend asks to Sell</strong>. When stocks hit <strong>All-Time High (ATH)</strong>,
+                        ride the <strong>Blue Sky Momentum Breakout</strong> with Supertrend trailing Stop-Loss.
                     </p>
                 </div>
                 <div class="p-hero-actions">
@@ -321,10 +382,12 @@
                     </div>
                 </div>
                 <div class="pmb-actions">
-                    <button type="button" class="btn btn-sm btn-outline-cyan" id="btn-create-portfolio" onclick="openCreatePortfolioModal()">
+                    <button type="button" class="btn btn-sm btn-outline-cyan" id="btn-create-portfolio"
+                        onclick="openCreatePortfolioModal()">
                         <i class="fa-solid fa-plus"></i> New Portfolio
                     </button>
-                    <button type="button" class="btn btn-sm btn-secondary" id="btn-portfolio-settings" title="Portfolio Settings & Renaming" onclick="openPortfolioSettingsModal()">
+                    <button type="button" class="btn btn-sm btn-secondary" id="btn-portfolio-settings"
+                        title="Portfolio Settings & Renaming" onclick="openPortfolioSettingsModal()">
                         <i class="fa-solid fa-gear"></i> Settings
                     </button>
                 </div>
@@ -334,9 +397,15 @@
             <section class="card-glass p-analyzer-section">
                 <div class="p-card-header">
                     <div>
-                        <h2 class="p-card-title"><i class="fa-solid fa-crosshairs text-cyan"></i> Stock Analyzer & Portfolio Manager</h2>
-                        <p class="p-card-sub">Analyze any NSE stock or add it to your live tracking. We only deal with Long setups (Daily Close above 50 EMA & Supertrend Bullish Green).</p>
+                        <h2 class="p-card-title"><i class="fa-solid fa-crosshairs text-cyan"></i> Stock Analyzer &
+                            Portfolio Manager</h2>
+                        <p class="p-card-sub">Analyze any NSE stock or add it to your live tracking. We only deal with
+                            Long setups (Daily Close above 50 EMA & Supertrend Bullish Green).</p>
                     </div>
+                    <button type="button" id="btn-header-pos-calc" class="btn btn-sm btn-outline-cyan"
+                        title="Open Position Size & Risk Calculator pre-filled with your portfolio capital and risk rules">
+                        <i class="fa-solid fa-calculator"></i> Position Size Calculator
+                    </button>
                 </div>
 
                 <div class="p-analyzer-body">
@@ -357,7 +426,9 @@
                                 <label for="input-p-symbol">NSE Stock Symbol <span class="text-red">*</span></label>
                                 <div class="input-with-icon">
                                     <i class="fa-solid fa-magnifying-glass"></i>
-                                    <input type="text" id="input-p-symbol" placeholder="e.g. RELIANCE, TATASTEEL, INFY, BEL, CDSL..." required autocomplete="off">
+                                    <input type="text" id="input-p-symbol"
+                                        placeholder="e.g. RELIANCE, TATASTEEL, INFY, BEL, CDSL..." required
+                                        autocomplete="off">
                                 </div>
                             </div>
                             <div class="form-group flex-3">
@@ -379,7 +450,8 @@
                         <div id="holding-fields" class="form-subfields hidden">
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label for="input-p-buyprice">Avg Buy Price (₹) <span class="text-red">*</span></label>
+                                    <label for="input-p-buyprice">Avg Buy Price (₹) <span
+                                            class="text-red">*</span></label>
                                     <input type="number" id="input-p-buyprice" step="any" placeholder="e.g. 142.50">
                                 </div>
                                 <div class="form-group">
@@ -391,8 +463,10 @@
                                     <input type="date" id="input-p-buydate">
                                 </div>
                                 <div class="form-group">
-                                    <label for="input-p-sl">Initial Stop-Loss (₹) <span class="text-muted">(Optional)</span></label>
-                                    <input type="number" id="input-p-sl" step="any" placeholder="Auto calculated if blank">
+                                    <label for="input-p-sl">Initial Stop-Loss (₹) <span
+                                            class="text-muted">(Optional)</span></label>
+                                    <input type="number" id="input-p-sl" step="any"
+                                        placeholder="Auto calculated if blank">
                                 </div>
                             </div>
                         </div>
@@ -401,17 +475,24 @@
                         <div id="watchlist-fields" class="form-subfields">
                             <div class="form-row">
                                 <div class="form-group flex-1">
-                                    <label for="input-p-target-entry">Target Entry Price (₹) <span class="text-muted">(Optional)</span></label>
-                                    <input type="number" id="input-p-target-entry" step="any" placeholder="Desired limit entry price">
+                                    <label for="input-p-target-entry">Target Entry Price (₹) <span
+                                            class="text-muted">(Optional)</span></label>
+                                    <input type="number" id="input-p-target-entry" step="any"
+                                        placeholder="Desired limit entry price">
                                 </div>
                                 <div class="form-group flex-2">
-                                    <label for="input-p-notes">Trade Setup Notes <span class="text-muted">(Optional)</span></label>
-                                    <input type="text" id="input-p-notes" placeholder="e.g. 50 EMA bounce, waiting for Supertrend green confirmation">
+                                    <label for="input-p-notes">Trade Setup Notes <span
+                                            class="text-muted">(Optional)</span></label>
+                                    <input type="text" id="input-p-notes"
+                                        placeholder="e.g. 50 EMA bounce, waiting for Supertrend green confirmation">
                                 </div>
                             </div>
                         </div>
 
                         <div class="form-actions-row">
+                            <button type="button" id="btn-analyzer-pos-calc" class="btn btn-outline-cyan">
+                                <i class="fa-solid fa-calculator"></i> Position Size Calculator
+                            </button>
                             <button type="button" id="btn-quick-analyze" class="btn btn-secondary">
                                 <i class="fa-solid fa-bolt"></i> Live Technical Analysis
                             </button>
@@ -484,8 +565,10 @@
                         <span class="aladdin-score-lbl">Aladdin Score</span>
                     </div>
                     <div class="aladdin-qb-text">
-                        <div class="aladdin-qb-title" id="aladdin-qb-title">Aladdin Portfolio Doctor & Diagnostic Matrix</div>
-                        <div class="aladdin-qb-sub" id="aladdin-qb-sub">Analyzing institutional trend alignment, Stage 4 value traps, and recovery roadmaps...</div>
+                        <div class="aladdin-qb-title" id="aladdin-qb-title">Aladdin Portfolio Doctor & Diagnostic Matrix
+                        </div>
+                        <div class="aladdin-qb-sub" id="aladdin-qb-sub">Analyzing institutional trend alignment, Stage 4
+                            value traps, and recovery roadmaps...</div>
                     </div>
                 </div>
                 <div class="aladdin-qb-right">
@@ -528,35 +611,41 @@
                         <div class="rule-num">1</div>
                         <div class="rule-body">
                             <h4>Buy Only In Secular Uptrends</h4>
-                            <p>Never enter a stock trading below its 50 EMA or when Supertrend is Red. Upward momentum provides the tailwind.</p>
+                            <p>Never enter a stock trading below its 50 EMA or when Supertrend is Red. Upward momentum
+                                provides the tailwind.</p>
                         </div>
                     </div>
                     <div class="rule-item">
                         <div class="rule-num">2</div>
                         <div class="rule-body">
                             <h4>Hard 1% to 2% Risk Cap</h4>
-                            <p>Calculate your share size based on the Stop Loss distance. Never risk more than ₹2,000 to ₹4,000 per 2 Lakh account.</p>
+                            <p>Calculate your share size based on the Stop Loss distance. Never risk more than ₹2,000 to
+                                ₹4,000 per 2 Lakh account.</p>
                         </div>
                     </div>
                     <div class="rule-item">
                         <div class="rule-num">3</div>
                         <div class="rule-body">
                             <h4>Exit on Supertrend Sell Signal</h4>
-                            <p>When Supertrend triggers a Sell signal (turns Red or price closes below Supertrend), exit immediately. Never hold or hope against a confirmed sell.</p>
+                            <p>When Supertrend triggers a Sell signal (turns Red or price closes below Supertrend), exit
+                                immediately. Never hold or hope against a confirmed sell.</p>
                         </div>
                     </div>
                     <div class="rule-item">
                         <div class="rule-num">4</div>
                         <div class="rule-body">
                             <h4>Ride All-Time High (ATH) Momentum Breakout</h4>
-                            <p>When price breaks out to 52-Week or All-Time High, do not exit prematurely! With zero overhead resistance, ride blue sky momentum with a strict trailing Stop-Loss pegged to Supertrend.</p>
+                            <p>When price breaks out to 52-Week or All-Time High, do not exit prematurely! With zero
+                                overhead resistance, ride blue sky momentum with a strict trailing Stop-Loss pegged to
+                                Supertrend.</p>
                         </div>
                     </div>
                     <div class="rule-item">
                         <div class="rule-num">5</div>
                         <div class="rule-body">
                             <h4>Ride Bullish Supertrend with Trailing SL</h4>
-                            <p>As long as Supertrend remains Bullish Green, hold your winning trades and let the Supertrend line automatically trail your stop-loss higher.</p>
+                            <p>As long as Supertrend remains Bullish Green, hold your winning trades and let the
+                                Supertrend line automatically trail your stop-loss higher.</p>
                         </div>
                     </div>
                 </div>
@@ -621,11 +710,14 @@
                         <!-- Populated dynamically in renderHistory() -->
                     </div>
 
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; padding:0 0.25rem; flex-wrap:wrap; gap:0.5rem;">
+                    <div
+                        style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; padding:0 0.25rem; flex-wrap:wrap; gap:0.5rem;">
                         <span style="font-size:0.85rem; color:var(--text-secondary);">
-                            <i class="fa-solid fa-database text-gold"></i> Permanent Historical Trade Journal & Performance Audit
+                            <i class="fa-solid fa-database text-gold"></i> Permanent Historical Trade Journal &
+                            Performance Audit
                         </span>
-                        <a id="btn-export-history-csv" href="#" class="btn btn-sm btn-outline" style="text-decoration:none;">
+                        <a id="btn-export-history-csv" href="#" class="btn btn-sm btn-outline"
+                            style="text-decoration:none;">
                             <i class="fa-solid fa-file-csv text-green"></i> Export History CSV
                         </a>
                     </div>
@@ -652,7 +744,7 @@
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
-            
+
             <div class="modal-body">
                 <div class="chart-stats-bar" id="modal-stats-bar">
                     <!-- Populated dynamically -->
@@ -661,11 +753,16 @@
                     <canvas id="stock-chart-canvas"></canvas>
                 </div>
                 <div class="chart-legend-row" id="chart-legend-row">
-                    <span class="chart-legend-pill" id="legend-sma10-pill"><span class="legend-color" style="background:#fbbf24;"></span> 10 SMA</span>
-                    <span class="chart-legend-pill"><span class="legend-color color-cyan"></span> <span id="legend-ema-label">50 EMA</span></span>
-                    <span class="chart-legend-pill" id="legend-secondary-pill"><span class="legend-color color-purple"></span> 200 EMA</span>
-                    <span class="chart-legend-pill"><span class="legend-color color-green"></span> Supertrend Bullish</span>
-                    <span class="chart-legend-pill"><span class="legend-color color-red"></span> Supertrend Bearish</span>
+                    <span class="chart-legend-pill" id="legend-sma10-pill"><span class="legend-color"
+                            style="background:#fbbf24;"></span> 10 SMA</span>
+                    <span class="chart-legend-pill"><span class="legend-color color-cyan"></span> <span
+                            id="legend-ema-label">50 EMA</span></span>
+                    <span class="chart-legend-pill" id="legend-secondary-pill"><span
+                            class="legend-color color-purple"></span> 200 EMA</span>
+                    <span class="chart-legend-pill"><span class="legend-color color-green"></span> Supertrend
+                        Bullish</span>
+                    <span class="chart-legend-pill"><span class="legend-color color-red"></span> Supertrend
+                        Bearish</span>
                     <span class="chart-legend-pill"><span class="legend-color color-sl"></span> Stop-Loss Level</span>
                     <span class="chart-legend-pill"><span class="legend-color color-target"></span> Target 1 & 2</span>
                 </div>
@@ -678,20 +775,22 @@
         <div class="modal-dialog modal-dialog-sm">
             <div class="modal-header">
                 <div class="modal-title-group">
-                    <h3 class="modal-stock-title"><i class="fa-solid fa-calculator"></i> Algo Position Size & Risk Calculator</h3>
-                    <div class="modal-subtitle" id="calc-modal-sub">Capital Protection Risk Sizing for Indian Stock Markets</div>
+                    <h3 class="modal-stock-title"><i class="fa-solid fa-calculator"></i> Algo Position Size & Risk
+                        Calculator</h3>
+                    <div class="modal-subtitle" id="calc-modal-sub">Capital Protection Risk Sizing for Indian Stock
+                        Markets</div>
                 </div>
                 <button class="modal-close-btn" id="btn-close-calc-modal">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
-            
+
             <div class="modal-body">
                 <form id="calc-form" class="calc-form">
                     <div class="form-row">
                         <div class="form-group">
                             <label>Stock Symbol</label>
-                            <input type="text" id="calc-symbol" readonly class="input-readonly">
+                            <input type="text" id="calc-symbol" placeholder="e.g. RELIANCE (Optional)" autocomplete="off">
                         </div>
                         <div class="form-group">
                             <label>Total Account Capital (₹)</label>
@@ -702,12 +801,13 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label>Risk Per Trade (%)</label>
-                            <select id="calc-risk-pct">
-                                <option value="0.5" selected>0.5% (Intraday / Conservative)</option>
-                                <option value="1.0">1.0% (Standard Swing Rule)</option>
-                                <option value="1.5">1.5% (Moderate)</option>
-                                <option value="2.0">2.0% (Aggressive)</option>
-                            </select>
+                            <input type="number" id="calc-risk-pct" value="1.0" step="0.1" min="0.1" max="20" required>
+                            <div class="calc-risk-presets">
+                                <button type="button" class="calc-risk-pill" data-risk="0.5">0.5%</button>
+                                <button type="button" class="calc-risk-pill active" data-risk="1.0">1.0%</button>
+                                <button type="button" class="calc-risk-pill" data-risk="1.5">1.5%</button>
+                                <button type="button" class="calc-risk-pill" data-risk="2.0">2.0%</button>
+                            </div>
                         </div>
                         <div class="form-group">
                             <label>Entry Price (₹)</label>
@@ -768,8 +868,10 @@
         <div class="modal-dialog modal-dialog-sm">
             <div class="modal-header">
                 <div class="modal-title-group">
-                    <h3 class="modal-stock-title" id="edit-modal-title"><i class="fa-solid fa-pen-to-square"></i> Edit Portfolio Item</h3>
-                    <div class="modal-subtitle" id="edit-modal-subtitle">Modify position sizing, stop-loss or trade notes</div>
+                    <h3 class="modal-stock-title" id="edit-modal-title"><i class="fa-solid fa-pen-to-square"></i> Edit
+                        Portfolio Item</h3>
+                    <div class="modal-subtitle" id="edit-modal-subtitle">Modify position sizing, stop-loss or trade
+                        notes</div>
                 </div>
                 <button class="modal-close-btn" id="btn-close-edit-modal">
                     <i class="fa-solid fa-xmark"></i>
@@ -847,7 +949,8 @@
 
                     <div class="form-actions-row">
                         <button type="button" class="btn btn-secondary" id="btn-cancel-edit">Cancel</button>
-                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save
+                            Changes</button>
                     </div>
                 </form>
             </div>
@@ -859,7 +962,8 @@
         <div class="modal-dialog modal-dialog-sm">
             <div class="modal-header">
                 <div class="modal-title-group">
-                    <h3 class="modal-stock-title"><i class="fa-solid fa-flag-checkered text-gold"></i> Close Trade & Record in History</h3>
+                    <h3 class="modal-stock-title"><i class="fa-solid fa-flag-checkered text-gold"></i> Close Trade &
+                        Record in History</h3>
                     <div class="modal-subtitle">Log realized profit/loss into your Pro Trade Journal</div>
                 </div>
                 <button class="modal-close-btn" id="btn-close-exit-modal">
@@ -882,10 +986,14 @@
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label>Shares to Sell <span class="text-cyan font-bold" id="exit-sell-type-label">(Full Exit)</span></label>
-                            <input type="number" id="input-exit-shares" min="1" step="1" required placeholder="Enter number of shares to exit">
-                            <small style="color:var(--text-muted); font-size:0.75rem; margin-top:0.25rem; display:block;">
-                                Total held: <span id="exit-total-shares-hint" class="font-bold">--</span> shares. Enter less than total for partial exit.
+                            <label>Shares to Sell <span class="text-cyan font-bold" id="exit-sell-type-label">(Full
+                                    Exit)</span></label>
+                            <input type="number" id="input-exit-shares" min="1" step="1" required
+                                placeholder="Enter number of shares to exit">
+                            <small
+                                style="color:var(--text-muted); font-size:0.75rem; margin-top:0.25rem; display:block;">
+                                Total held: <span id="exit-total-shares-hint" class="font-bold">--</span> shares. Enter
+                                less than total for partial exit.
                             </small>
                         </div>
                         <div class="form-group">
@@ -901,20 +1009,27 @@
                         </div>
                         <div class="form-group">
                             <label>Duration / Hold Days <span class="text-muted">(Any number)</span></label>
-                            <input type="number" id="input-exit-hold-days" min="0" placeholder="Auto-calculated, or enter any days">
+                            <input type="number" id="input-exit-hold-days" min="0"
+                                placeholder="Auto-calculated, or enter any days">
                         </div>
                     </div>
 
                     <div class="form-group" style="margin-bottom:1rem;">
                         <label>Reason for Exit</label>
                         <select id="select-exit-reason">
-                            <option value="Partial Profit Booking at Resistance">Partial Profit Booking at Resistance</option>
-                            <option value="Supertrend Asking to Sell (Trend Breakdown)">Supertrend Asking to Sell (Trend Breakdown)</option>
-                            <option value="Price Action High Reached (Swing Target Hit)">Price Action High Reached (Swing Target Hit)</option>
-                            <option value="All-Time High / 52W High Reached (ATH Peak)">All-Time High / 52W High Reached (ATH Peak)</option>
-                            <option value="Supertrend Trailing Stop-Loss Triggered">Supertrend Trailing Stop-Loss Triggered</option>
+                            <option value="Partial Profit Booking at Resistance">Partial Profit Booking at Resistance
+                            </option>
+                            <option value="Supertrend Asking to Sell (Trend Breakdown)">Supertrend Asking to Sell (Trend
+                                Breakdown)</option>
+                            <option value="Price Action High Reached (Swing Target Hit)">Price Action High Reached
+                                (Swing Target Hit)</option>
+                            <option value="All-Time High / 52W High Reached (ATH Peak)">All-Time High / 52W High Reached
+                                (ATH Peak)</option>
+                            <option value="Supertrend Trailing Stop-Loss Triggered">Supertrend Trailing Stop-Loss
+                                Triggered</option>
                             <option value="Target 1 Hit - Booked Profits">Target 1 Hit - Booked Profits</option>
-                            <option value="Manual Exit - Capital Reallocation">Manual Exit - Capital Reallocation</option>
+                            <option value="Manual Exit - Capital Reallocation">Manual Exit - Capital Reallocation
+                            </option>
                         </select>
                     </div>
 
@@ -925,7 +1040,8 @@
 
                     <div class="form-actions-row">
                         <button type="button" class="btn btn-secondary" id="btn-cancel-exit">Cancel</button>
-                        <button type="submit" class="btn btn-gold"><i class="fa-solid fa-check-double"></i> Confirm Exit & Log to Journal</button>
+                        <button type="submit" class="btn btn-gold"><i class="fa-solid fa-check-double"></i> Confirm Exit
+                            & Log to Journal</button>
                     </div>
                 </form>
             </div>
@@ -937,7 +1053,8 @@
         <div class="modal-dialog modal-dialog-xs">
             <div class="modal-header">
                 <div class="modal-title-group">
-                    <h3 class="modal-stock-title text-red"><i class="fa-solid fa-triangle-exclamation"></i> Confirm Action</h3>
+                    <h3 class="modal-stock-title text-red"><i class="fa-solid fa-triangle-exclamation"></i> Confirm
+                        Action</h3>
                 </div>
                 <button class="modal-close-btn" id="btn-close-confirm-modal">
                     <i class="fa-solid fa-xmark"></i>
@@ -958,8 +1075,10 @@
         <div class="modal-dialog modal-dialog-sm">
             <div class="modal-header">
                 <div class="modal-title-group">
-                    <h3 class="modal-stock-title text-cyan"><i class="fa-solid fa-folder-plus"></i> Create New Portfolio</h3>
-                    <p class="modal-stock-sub">Create an isolated portfolio to organize specific swing strategies, sectors, or accounts.</p>
+                    <h3 class="modal-stock-title text-cyan"><i class="fa-solid fa-folder-plus"></i> Create New Portfolio
+                    </h3>
+                    <p class="modal-stock-sub">Create an isolated portfolio to organize specific swing strategies,
+                        sectors, or accounts.</p>
                 </div>
                 <button class="modal-close-btn" id="btn-close-create-pmodal" onclick="closeCreatePortfolioModal()">
                     <i class="fa-solid fa-xmark"></i>
@@ -969,7 +1088,9 @@
                 <form id="create-portfolio-form" onsubmit="handleCreatePortfolioSubmit(event)">
                     <div class="form-group mb-3">
                         <label for="input-new-p-name">Portfolio Name <span class="text-red">*</span></label>
-                        <input type="text" id="input-new-p-name" placeholder="e.g. Momentum Alpha, PSU & Defence, SmallCap Growth..." required autocomplete="off">
+                        <input type="text" id="input-new-p-name"
+                            placeholder="e.g. Momentum Alpha, PSU & Defence, SmallCap Growth..." required
+                            autocomplete="off">
                     </div>
                     <div class="form-row mb-3">
                         <div class="form-group flex-1">
@@ -982,8 +1103,10 @@
                         </div>
                     </div>
                     <div class="form-actions-row">
-                        <button type="button" class="btn btn-secondary" id="btn-cancel-create-p" onclick="closeCreatePortfolioModal()">Cancel</button>
-                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Create Portfolio</button>
+                        <button type="button" class="btn btn-secondary" id="btn-cancel-create-p"
+                            onclick="closeCreatePortfolioModal()">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Create
+                            Portfolio</button>
                     </div>
                 </form>
             </div>
@@ -996,7 +1119,8 @@
             <div class="modal-header">
                 <div class="modal-title-group">
                     <h3 class="modal-stock-title text-cyan"><i class="fa-solid fa-sliders"></i> Portfolio Settings</h3>
-                    <p class="modal-stock-sub">Manage name, allocated capital, and risk limits for the active portfolio.</p>
+                    <p class="modal-stock-sub">Manage name, allocated capital, and risk limits for the active portfolio.
+                    </p>
                 </div>
                 <button class="modal-close-btn" id="btn-close-p-settings-modal" onclick="closePortfolioSettingsModal()">
                     <i class="fa-solid fa-xmark"></i>
@@ -1020,12 +1144,15 @@
                         </div>
                     </div>
                     <div class="form-actions-row space-between">
-                        <button type="button" class="btn btn-danger-outline" id="btn-delete-active-portfolio" onclick="handleDeleteActivePortfolio()">
+                        <button type="button" class="btn btn-danger-outline" id="btn-delete-active-portfolio"
+                            onclick="handleDeleteActivePortfolio()">
                             <i class="fa-solid fa-trash-can"></i> Delete Portfolio
                         </button>
                         <div class="d-flex gap-2">
-                            <button type="button" class="btn btn-secondary" id="btn-cancel-p-settings" onclick="closePortfolioSettingsModal()">Cancel</button>
-                            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
+                            <button type="button" class="btn btn-secondary" id="btn-cancel-p-settings"
+                                onclick="closePortfolioSettingsModal()">Cancel</button>
+                            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save
+                                Changes</button>
                         </div>
                     </div>
                 </form>
@@ -1037,7 +1164,8 @@
     <footer class="app-footer">
         <div class="footer-container">
             <div>
-                <strong>AlgoQuant India</strong> &bull; Systematic Daily 50 EMA & Intraday 15m 200 EMA + Supertrend (10,3) Screener.
+                <strong>AlgoQuant India</strong> &bull; Systematic Daily 50 EMA & Intraday 15m 200 EMA + Supertrend
+                (10,3) Screener.
             </div>
             <div class="footer-disclaimer">
                 Covering NSE Nifty 500 Market Cap Companies. For systematic quantitative trading & educational analysis.
@@ -1045,6 +1173,7 @@
         </div>
     </footer>
 
-    <script src="app.js?v=4.6"></script>
+    <script src="app.js?v=4.9"></script>
 </body>
+
 </html>
