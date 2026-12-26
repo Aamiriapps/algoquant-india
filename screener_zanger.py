@@ -424,51 +424,77 @@ def detect_zanger_pattern(df: pd.DataFrame) -> dict | None:
                     "pattern_desc": f"Explosive +{pole_gain:.0f}% prior pole holding a tight {flag_depth:.1f}% flag near highs.",
                 }
 
-    # Check 2: Cup & Handle (30-120D cup + 5-18D tight handle <= 9.5%)
-    if len(base) >= 75:
-        cup_win = base.tail(110)
-        left_half = cup_win.iloc[:-18]
+    # Check 2: Strict Chronological Cup & Handle (Left Rim -> Later Cup Bottom -> Right Recovery -> Tight Handle)
+    if len(base) >= 85:
+        cup_win = base.tail(115).reset_index(drop=True)
+        cup_body = cup_win.iloc[:-15].reset_index(drop=True)
         handle_df = cup_win.tail(15)
-        rim_left = float(left_half["high"].max())
-        cup_bottom = float(left_half["low"].min())
-        cup_depth = ((rim_left - cup_bottom) / rim_left) * 100.0 if rim_left > 0 else 100.0
-        handle_high = float(handle_df["high"].max())
-        handle_low = float(handle_df["low"].min())
-        handle_depth = ((handle_high - handle_low) / handle_high) * 100.0 if handle_high > 0 else 100.0
-        rim_recovery_gap = ((rim_left - handle_high) / rim_left) * 100.0 if rim_left > 0 else 100.0
-        cup_mid = (rim_left + cup_bottom) / 2.0
-        if 10.0 <= cup_depth <= 36.0 and handle_depth <= 9.5 and -4.0 <= rim_recovery_gap <= 8.0 and handle_low >= cup_mid:
-            pivot = round(handle_high, 2)
-            return {
-                "pattern": "Cup & Handle",
-                "pattern_code": "CUP_HANDLE",
-                "pivot_price": pivot,
-                "base_low": round(handle_low, 2),
-                "base_days": len(cup_win),
-                "base_depth_pct": round(handle_depth, 1),
-                "coil_pct": round(handle_depth, 1),
-                "vol_dryup_ratio": vol_dryup,
-                "pattern_desc": f"{cup_depth:.1f}% U-shaped Cup with tight {handle_depth:.1f}% Handle right under ₹{pivot:.2f} rim.",
-            }
+        left_search = cup_body.iloc[:52]
+        pos_left_rim = int(left_search["high"].idxmax())
+        rim_left = float(cup_body.loc[pos_left_rim, "high"])
 
-    # Check 3: Ascending Triangle (flat ceiling + rising swing lows)
-    tri_df = base.tail(35)
+        # Cup bottom MUST happen strictly after Left Rim (>= 6 bars) and allow recovery (>= 6 bars)
+        mid_search = cup_body.iloc[pos_left_rim + 6 : len(cup_body) - 6]
+        if len(mid_search) >= 12 and rim_left > 0:
+            pos_bottom = int(mid_search["low"].idxmin())
+            cup_bottom = float(cup_body.loc[pos_bottom, "low"])
+            cup_depth = ((rim_left - cup_bottom) / rim_left) * 100.0
+            below_rim_bars = int((cup_body.iloc[pos_left_rim:]["close"] < rim_left * 0.94).sum())
+            right_rim = float(cup_body.iloc[pos_bottom:]["high"].max())
+
+            handle_high = float(handle_df["high"].max())
+            handle_low = float(handle_df["low"].min())
+            handle_depth = ((handle_high - handle_low) / handle_high) * 100.0 if handle_high > 0 else 100.0
+            rim_recovery_gap = ((rim_left - handle_high) / rim_left) * 100.0
+            cup_mid = (rim_left + cup_bottom) / 2.0
+
+            if (
+                12.0 <= cup_depth <= 36.0
+                and below_rim_bars >= 10
+                and rim_left * 0.92 <= right_rim <= rim_left * 1.06
+                and handle_depth <= 9.5
+                and -5.0 <= rim_recovery_gap <= 7.5
+                and handle_low >= cup_mid
+            ):
+                pivot = round(max(handle_high, rim_left * 0.985), 2)
+                return {
+                    "pattern": "Cup & Handle",
+                    "pattern_code": "CUP_HANDLE",
+                    "pivot_price": pivot,
+                    "base_low": round(handle_low, 2),
+                    "base_days": len(cup_win),
+                    "base_depth_pct": round(handle_depth, 1),
+                    "coil_pct": round(handle_depth, 1),
+                    "vol_dryup_ratio": vol_dryup,
+                    "pattern_desc": f"{cup_depth:.1f}% chronological Cup (rim ₹{rim_left:.1f} -> low ₹{cup_bottom:.1f}) with tight {handle_depth:.1f}% Handle under ₹{pivot:.2f}.",
+                }
+
+    # Check 3: Ascending Triangle (Distinct Separated Ceiling Peaks + Strictly Rising Lows)
+    tri_df = base.tail(38).reset_index(drop=True)
     tri_high = float(tri_df["high"].max())
-    first_half_low = float(tri_df.iloc[:17]["low"].min())
-    second_half_low = float(tri_df.iloc[17:]["low"].min())
-    near_ceiling_touches = int((tri_df["high"] >= tri_high * 0.978).sum())
-    tri_depth = ((tri_high - second_half_low) / tri_high) * 100.0 if tri_high > 0 else 100.0
-    if near_ceiling_touches >= 2 and second_half_low > first_half_low * 1.02 and tri_depth <= 11.5:
+    seg1, seg2, seg3 = tri_df.iloc[:12], tri_df.iloc[12:25], tri_df.iloc[25:]
+    seg1_low, seg2_low, seg3_low = float(seg1["low"].min()), float(seg2["low"].min()), float(seg3["low"].min())
+    seg_hits = sum(1 for seg in (seg1, seg2, seg3) if float(seg["high"].max()) >= tri_high * 0.978)
+    has_mid_pullback = float(tri_df["low"].min()) <= tri_high * 0.965
+    tri_depth = ((tri_high - seg3_low) / tri_high) * 100.0 if tri_high > 0 else 100.0
+    if (
+        seg_hits >= 2
+        and has_mid_pullback
+        and seg2_low >= seg1_low * 1.012
+        and seg3_low >= seg2_low * 0.992
+        and seg3_low > seg1_low * 1.022
+        and tri_depth <= 11.5
+    ):
         return {
             "pattern": "Ascending Triangle",
             "pattern_code": "ASC_TRI",
             "pivot_price": round(tri_high, 2),
-            "base_low": round(second_half_low, 2),
-            "base_days": 35,
+            "base_low": round(seg3_low, 2),
+            "base_days": 38,
             "base_depth_pct": round(tri_depth, 1),
             "coil_pct": round(tri_depth, 1),
             "vol_dryup_ratio": vol_dryup,
-            "pattern_desc": f"Higher lows pressing buyers repeatedly into flat ₹{tri_high:.2f} resistance ({near_ceiling_touches} ceiling tests).",
+            "pattern_desc": f"Higher swing lows (₹{seg1_low:.1f} -> ₹{seg2_low:.1f} -> ₹{seg3_low:.1f}) pressing into flat ₹{tri_high:.2f} ceiling ({seg_hits}/3 segments tested).",
         }
 
     # Check 4: Flat Base (15-28D tight horizontal consolidation near highs)

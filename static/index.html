@@ -16,39 +16,55 @@
         rel="stylesheet">
     <!-- FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4.5">
+    <link rel="stylesheet" href="style.css?v=4.6">
 </head>
 
 <body>
     <!-- Top Navigation Bar -->
     <header class="app-header">
         <div class="header-container">
-            <div class="logo-group">
-                <div class="brand-icon">
-                    <i class="fa-solid fa-chart-line-up"></i>
-                </div>
-                <div>
-                    <div class="brand-title">
-                        <span class="gradient-text">ALGOQUANT</span> INDIA
-                        <span class="market-badge" id="market-status-indicator"><span class="pulse-dot"></span> NSE
-                            LIVE</span>
+            <div class="header-top-row">
+                <div class="logo-group">
+                    <div class="brand-icon">
+                        <i class="fa-solid fa-chart-line-up"></i>
                     </div>
-                    <div class="brand-subtitle" id="header-strategy-subtitle">Daily 50 EMA & Intraday 200 EMA +
-                        Supertrend + ADX + MACD [Pro v2]</div>
+                    <div>
+                        <div class="brand-title">
+                            <span class="gradient-text">ALGOQUANT</span> INDIA
+                            <span class="market-badge" id="market-status-indicator"><span class="pulse-dot"></span> NSE
+                                LIVE</span>
+                        </div>
+                        <div class="brand-subtitle" id="header-strategy-subtitle">Daily 50 EMA & Intraday 200 EMA +
+                            Supertrend + ADX + MACD [Pro v2]</div>
+                    </div>
                 </div>
-            </div>
 
-            <!-- Live Benchmark Indices -->
-            <div class="header-indices" id="header-indices">
-                <div class="index-pill" title="NIFTY 50 Index">
-                    <span class="index-name">NIFTY 50</span>
-                    <span class="index-price" id="nifty-price">--</span>
-                    <span class="index-chg pill-badge" id="nifty-change">--</span>
+                <!-- Live Benchmark Indices -->
+                <div class="header-indices" id="header-indices">
+                    <div class="index-pill" title="NIFTY 50 Index">
+                        <span class="index-name">NIFTY 50</span>
+                        <span class="index-price" id="nifty-price">--</span>
+                        <span class="index-chg pill-badge" id="nifty-change">--</span>
+                    </div>
+                    <div class="index-pill" title="India VIX Volatility Index">
+                        <span class="index-name">INDIA VIX</span>
+                        <span class="index-price" id="vix-price">--</span>
+                        <span class="index-chg pill-badge" id="vix-change">--</span>
+                    </div>
                 </div>
-                <div class="index-pill" title="India VIX Volatility Index">
-                    <span class="index-name">INDIA VIX</span>
-                    <span class="index-price" id="vix-price">--</span>
-                    <span class="index-chg pill-badge" id="vix-change">--</span>
+
+                <div class="header-actions">
+                    <button id="btn-refresh-universe" class="btn btn-secondary"
+                        title="Auto-discover hot momentum stocks across NSE without hardcoded lists">
+                        <i class="fa-solid fa-arrows-rotate text-cyan"></i> <span id="btn-universe-text">Auto-Refresh
+                            Momentum</span>
+                    </button>
+                    <button id="btn-export-csv" class="btn btn-secondary">
+                        <i class="fa-solid fa-file-arrow-down"></i> Export CSV
+                    </button>
+                    <button id="btn-refresh-scan" class="btn btn-primary">
+                        <i class="fa-solid fa-rotate"></i> Refresh Scan
+                    </button>
                 </div>
             </div>
 
@@ -57,16 +73,16 @@
                 <button class="nav-section-btn active" data-mode="daily" id="btn-mode-daily">
                     <i class="fa-solid fa-calendar-days"></i>
                     <div>
-                        <div class="nav-btn-title">Daily Swing Strategy</div>
-                        <div class="nav-btn-desc">50 EMA + Supertrend (Daily Swing Triggers)</div>
+                        <div class="nav-btn-title">Daily Swing</div>
+                        <div class="nav-btn-desc">50 EMA + Supertrend</div>
                     </div>
                 </button>
 
                 <button class="nav-section-btn" data-mode="momentum" id="btn-mode-momentum">
                     <i class="fa-solid fa-rocket" style="color: var(--accent-gold);"></i>
                     <div>
-                        <div class="nav-btn-title">Momentum Screener</div>
-                        <div class="nav-btn-desc">Screener.in Fundamental + Technical (Full List)</div>
+                        <div class="nav-btn-title">Momentum</div>
+                        <div class="nav-btn-desc">Screener.in Growth</div>
                     </div>
                 </button>
 
@@ -74,7 +90,7 @@
                     <i class="fa-solid fa-chart-line" style="color: var(--accent-cyan);"></i>
                     <div>
                         <div class="nav-btn-title">Relative Strength</div>
-                        <div class="nav-btn-desc">RS > 80 + Growth + Avg Vol ≥ 100K/day</div>
+                        <div class="nav-btn-desc">RS &gt; 80 + Sectors</div>
                     </div>
                 </button>
 
@@ -82,38 +98,24 @@
                     <i class="fa-solid fa-trophy" style="color: var(--accent-gold);"></i>
                     <div>
                         <div class="nav-btn-title">Dan Zanger Lab</div>
-                        <div class="nav-btn-desc">Chart Patterns &bull; Ready to Move &bull; Tight Risk</div>
+                        <div class="nav-btn-desc">Breakouts &bull; Tight Risk</div>
                     </div>
                 </button>
 
                 <button class="nav-section-btn" data-mode="intraday" id="btn-mode-intraday">
                     <i class="fa-solid fa-bolt-lightning"></i>
                     <div>
-                        <div class="nav-btn-title">Intraday Strategy</div>
-                        <div class="nav-btn-desc">200 EMA + Supertrend (15m Candles)</div>
+                        <div class="nav-btn-title">Intraday</div>
+                        <div class="nav-btn-desc">200 EMA (15m)</div>
                     </div>
                 </button>
 
                 <button class="nav-section-btn" data-mode="portfolio" id="btn-mode-portfolio">
                     <i class="fa-solid fa-crosshairs"></i>
                     <div>
-                        <div class="nav-btn-title">Pro Swing Portfolio</div>
-                        <div class="nav-btn-desc">Custom Stocks &bull; Buy/Exit Signals &bull; P&L</div>
+                        <div class="nav-btn-title">Swing Portfolio</div>
+                        <div class="nav-btn-desc">Holdings &bull; Exits &bull; P&amp;L</div>
                     </div>
-                </button>
-            </div>
-
-            <div class="header-actions">
-                <button id="btn-refresh-universe" class="btn btn-secondary"
-                    title="Auto-discover hot momentum stocks across NSE without hardcoded lists">
-                    <i class="fa-solid fa-arrows-rotate text-cyan"></i> <span id="btn-universe-text">Auto-Refresh
-                        Momentum</span>
-                </button>
-                <button id="btn-export-csv" class="btn btn-secondary">
-                    <i class="fa-solid fa-file-arrow-down"></i> Export CSV
-                </button>
-                <button id="btn-refresh-scan" class="btn btn-primary">
-                    <i class="fa-solid fa-rotate"></i> Refresh Scan
                 </button>
             </div>
         </div>
@@ -489,6 +491,17 @@
                             </div>
                         </div>
 
+                        <div class="form-row" style="margin-top: 0.35rem;">
+                            <div class="form-group">
+                                <label for="input-p-strategy-tag"><i class="fa-solid fa-trophy text-gold"></i> Strategy
+                                    Playbook Tag</label>
+                                <select id="input-p-strategy-tag">
+                                    <option value="STANDARD">Standard Swing (50 EMA + Supertrend)</option>
+                                    <option value="DAN_ZANGER">Dan Zanger Breakout (Cut ≤6% | Trim +15% | Trail 10 EMA)</option>
+                                </select>
+                            </div>
+                        </div>
+
                         <div class="form-actions-row">
                             <button type="button" id="btn-analyzer-pos-calc" class="btn btn-outline-cyan">
                                 <i class="fa-solid fa-calculator"></i> Position Size Calculator
@@ -677,6 +690,11 @@
 
                 <!-- Tab 1: Holdings Content -->
                 <div id="tab-content-holdings" class="p-tab-pane">
+                    <div id="holdings-filter-bar" class="zanger-pattern-pills" style="margin-bottom: 0.85rem;">
+                        <button type="button" class="pill active" data-hfilter="all">All Holdings</button>
+                        <button type="button" class="pill" data-hfilter="zanger"><i class="fa-solid fa-trophy text-gold"></i> Dan Zanger Tagged</button>
+                        <button type="button" class="pill" data-hfilter="action"><i class="fa-solid fa-bell text-amber"></i> Action Needed (Exit / Trim)</button>
+                    </div>
                     <div id="holdings-list-container" class="portfolio-cards-grid">
                         <!-- Populated dynamically -->
                     </div>
@@ -943,6 +961,14 @@
                     </div>
 
                     <div class="form-group">
+                        <label for="edit-strategy-tag"><i class="fa-solid fa-trophy text-gold"></i> Strategy Playbook Tag</label>
+                        <select id="edit-strategy-tag">
+                            <option value="STANDARD">Standard Swing (50 EMA + Supertrend)</option>
+                            <option value="DAN_ZANGER">Dan Zanger Breakout (Cut ≤6% | Trim +15% | Trail 10 EMA)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
                         <label>Trade Setup Notes</label>
                         <input type="text" id="edit-notes" placeholder="Reason for setup or adjustments">
                     </div>
@@ -1160,6 +1186,82 @@
         </div>
     </div>
 
+    <!-- Quick Add Dan Zanger Trade to Portfolio Modal -->
+    <div id="zanger-add-modal" class="modal-overlay hidden">
+        <div class="modal-dialog modal-dialog-sm">
+            <div class="modal-header">
+                <div class="modal-title-group">
+                    <h3 class="modal-stock-title"><i class="fa-solid fa-trophy text-gold"></i> Add Dan Zanger Trade to Portfolio</h3>
+                    <div class="modal-subtitle" id="zadd-subtitle">Tagged with DAN_ZANGER for automated Hold / Trim (+15%) / Exit coaching</div>
+                </div>
+                <button type="button" class="modal-close-btn" id="btn-close-zadd-modal">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <form id="zanger-add-form" class="calc-form">
+                    <input type="hidden" id="zadd-pattern">
+                    <input type="hidden" id="zadd-pivot">
+                    <input type="hidden" id="zadd-t1">
+                    <input type="hidden" id="zadd-t2">
+                    <input type="hidden" id="zadd-t3">
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Stock Symbol</label>
+                            <input type="text" id="zadd-symbol" readonly class="input-readonly">
+                        </div>
+                        <div class="form-group">
+                            <label>Target Portfolio</label>
+                            <select id="zadd-portfolio-id"></select>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Entry Type</label>
+                            <select id="zadd-type">
+                                <option value="holding">Already Bought (Portfolio Holding)</option>
+                                <option value="watchlist">Looking to Buy (Watchlist)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Buy Date</label>
+                            <input type="date" id="zadd-buydate">
+                        </div>
+                    </div>
+
+                    <div class="form-row" id="zadd-holding-row">
+                        <div class="form-group">
+                            <label>Buy / Entry Price (₹) <span class="text-red">*</span></label>
+                            <input type="number" id="zadd-price" step="any" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Quantity (Shares) <span class="text-red">*</span></label>
+                            <input type="number" id="zadd-qty" min="1" step="1" required>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Hard Stop-Loss (₹)</label>
+                            <input type="number" id="zadd-sl" step="any">
+                        </div>
+                        <div class="form-group">
+                            <label>Setup Notes</label>
+                            <input type="text" id="zadd-notes">
+                        </div>
+                    </div>
+
+                    <div class="form-actions-row">
+                        <button type="button" class="btn btn-secondary" id="btn-cancel-zadd">Cancel</button>
+                        <button type="submit" class="btn btn-gold"><i class="fa-solid fa-vault"></i> Save with Dan Zanger Tag</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- Footer -->
     <footer class="app-footer">
         <div class="footer-container">
@@ -1173,7 +1275,7 @@
         </div>
     </footer>
 
-    <script src="app.js?v=4.9"></script>
+    <script src="app.js?v=5.0"></script>
 </body>
 
 </html>

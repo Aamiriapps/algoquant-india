@@ -346,7 +346,10 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
                          target1: float = None, target2: float = None,
                          target3: float = None, target4: float = None,
                          force_network: bool = False,
-                         force_intel_refresh: bool = False) -> dict:
+                         force_intel_refresh: bool = False,
+                         strategy_tag: str = "STANDARD",
+                         zanger_pattern: str = "",
+                         zanger_pivot: float = None) -> dict:
     """
     Performs comprehensive pro swing algorithmic analysis:
     - If is_bought=True: Exit / Trailing SL / Target status / PnL.
@@ -754,8 +757,109 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             dz_plan = f" | Dan Zanger SL: ₹{dz_sl['sl']:.2f} (Prev Low {dz_sl['prev_date']})" if dz_sl["found"] else f" | {dz_sl['text']}"
             action_plan = f"HOLD with Trailing Stop-Loss at Supertrend (₹{sl_price:.2f}). As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}{dz_plan}. Planning Targets: T1 ₹{final_t1:.2f} | T2 ₹{final_t2:.2f} | T3 ₹{final_t3:.2f} | T4 ₹{final_t4:.2f}."
 
+        # Dan Zanger Strategy Live Hold / Trim / Sell Coaching Overlay (when tagged DAN_ZANGER)
+        clean_tag = (strategy_tag or "STANDARD").upper().strip()
+        zanger_coaching = None
+        if clean_tag == "DAN_ZANGER":
+            ema10 = round(float(df["close"].ewm(span=10, adjust=False).mean().iloc[-1]), 2)
+            ema21 = round(float(df["close"].ewm(span=21, adjust=False).mean().iloc[-1]), 2)
+            z_hard_sl = round(max(float(initial_sl or 0.0), buy_price * 0.94), 2)
+            if pnl_pct >= 15.0:
+                z_hard_sl = round(max(z_hard_sl, buy_price), 2)
+            if pnl_pct >= 25.0:
+                z_hard_sl = round(max(z_hard_sl, buy_price * 1.10, ema10), 2)
+            dist_ema10_pct = round(((curr_close - ema10) / ema10) * 100.0, 2) if ema10 > 0 else 0.0
+
+            if curr_close <= z_hard_sl or (zanger_pivot and curr_close < float(zanger_pivot) * 0.965 and pnl_pct < -2.0):
+                z_action = "EXIT NOW (STOP HIT)"
+                z_badge = "danger"
+                z_urgency = "CRITICAL"
+                z_msg = f"Zanger Rule #3 (Cut Losses Fast): Price ₹{curr_close:.2f} broke below Zanger Hard Stop ₹{z_hard_sl:.2f} ({pnl_pct:+.1f}%). Exit all {qty} shares immediately — protect capital!"
+                exit_verdict = "EXIT IMMEDIATELY — DAN ZANGER STOP HIT"
+                verdict_badge = "danger"
+                urgency = "CRITICAL"
+                action_plan = z_msg
+            elif pnl_pct >= 25.0 and curr_close < ema10:
+                z_action = "SELL / LOCK PROFIT (10 EMA BREAK)"
+                z_badge = "danger"
+                z_urgency = "CRITICAL"
+                z_msg = f"Up +{pnl_pct:.1f}%, and price (₹{curr_close:.2f}) closed below fast 10 EMA (₹{ema10:.2f}). Lock in your gains now!"
+                exit_verdict = f"SELL TO LOCK +{pnl_pct:.1f}% PROFIT (10 EMA BROKEN)"
+                verdict_badge = "danger"
+                urgency = "CRITICAL"
+                action_plan = z_msg
+            elif pnl_pct >= 25.0:
+                z_action = "TRIM 30% & TRAIL 10 EMA"
+                z_badge = "success"
+                z_urgency = "ACTIONABLE"
+                z_msg = f"Winner +{pnl_pct:.1f}%! Zanger Rule #4: Sell 30% into strength at T2 (₹{final_t2:.2f}) and trail remaining shares strictly at 10 EMA ₹{ema10:.2f}."
+                exit_verdict = f"ZANGER WINNER (+{pnl_pct:.1f}%) — TRIM 30% & TRAIL 10 EMA"
+                verdict_badge = "success"
+                urgency = "ACTIONABLE"
+                action_plan = z_msg
+            elif pnl_pct >= 15.0:
+                z_action = "TRIM 30% + MOVE SL TO COST"
+                z_badge = "success"
+                z_urgency = "ACTIONABLE"
+                z_msg = f"Hit Zanger T1 Profit Zone (+{pnl_pct:.1f}% >= 15%)! Sell 25–30% shares now and move SL to Break-Even ₹{buy_price:.2f} for a risk-free runner."
+                exit_verdict = f"TRIM 30% AT +15% & MOVE SL TO COST (₹{buy_price:.2f})"
+                verdict_badge = "success"
+                urgency = "ACTIONABLE"
+                action_plan = z_msg
+            elif dist_ema10_pct >= 18.0:
+                z_action = "TRIM INTO CLIMAX STRENGTH"
+                z_badge = "warning"
+                z_urgency = "ACTIONABLE"
+                z_msg = f"Stock is +{dist_ema10_pct:.1f}% stretched above 10 EMA (₹{ema10:.2f}). Zanger Rule: Trim 25–30% into vertical surges."
+            elif hold_days >= 10 and -3.5 <= pnl_pct <= 2.5 and curr_close < ema10:
+                z_action = "ROTATE / EXIT SLUGGISH"
+                z_badge = "warning"
+                z_urgency = "HIGH"
+                z_msg = f"Zanger Rule #5 (Dump Sluggish Stocks): Held {hold_days}d with {pnl_pct:+.1f}% return and below 10 EMA ₹{ema10:.2f}. Exit & rotate capital into a faster breakout leader."
+                exit_verdict = f"EXIT / ROTATE SLUGGISH STOCK ({hold_days}d FLAT)"
+                verdict_badge = "warning"
+                urgency = "HIGH"
+                action_plan = z_msg
+            elif pnl_pct > 2.0 and (curr_close < ema21 or curr_st_dir == -1):
+                z_action = "EXIT & BOOK GAINS"
+                z_badge = "danger"
+                z_urgency = "CRITICAL"
+                z_msg = f"Trend lost (below 21 EMA ₹{ema21:.2f} / Supertrend Red). Book remaining +{pnl_pct:.1f}% profit immediately."
+                exit_verdict = f"EXIT & LOCK +{pnl_pct:.1f}% GAIN (21 EMA / ST BROKEN)"
+                verdict_badge = "danger"
+                urgency = "CRITICAL"
+                action_plan = z_msg
+            else:
+                z_action = "HOLD & RIDE LEADER"
+                z_badge = "success"
+                z_urgency = "HOLD"
+                t1_z = round(buy_price * 1.15, 2)
+                z_msg = f"Healthy Zanger setup ({pnl_pct:+.1f}%). Keep Hard SL at ₹{z_hard_sl:.2f} (-{round(((buy_price-z_hard_sl)/buy_price)*100,1)}%). Next Rule #4 Trim (30%) at +15% = ₹{t1_z:.2f}, then SL moves to cost."
+                exit_verdict = f"HOLD & RIDE (DAN ZANGER) — HARD SL ₹{z_hard_sl:.2f}"
+                verdict_badge = "success"
+                urgency = "HOLD"
+
+            zanger_coaching = {
+                "strategy_tag": "DAN_ZANGER",
+                "pattern": zanger_pattern or "Breakout Setup",
+                "pivot": zanger_pivot,
+                "action": z_action,
+                "badge": z_badge,
+                "urgency": z_urgency,
+                "message": z_msg,
+                "hard_sl": z_hard_sl,
+                "ema10": ema10,
+                "ema21": ema21,
+                "t1_trim_price": round(buy_price * 1.15, 2),
+                "t2_trim_price": round(buy_price * 1.25, 2),
+            }
+
         return {
             **base_result,
+            "strategy_tag": clean_tag,
+            "zanger_pattern": zanger_pattern,
+            "zanger_pivot": zanger_pivot,
+            "zanger_coaching": zanger_coaching,
             "buy_price": buy_price,
             "quantity": qty,
             "buy_date": buy_date,
@@ -1222,7 +1326,10 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 target3=float(h.get("target3", 0)) if h.get("target3") else None,
                 target4=float(h.get("target4", 0)) if h.get("target4") else None,
                 force_network=True,
-                force_intel_refresh=force_refresh
+                force_intel_refresh=force_refresh,
+                strategy_tag=h.get("strategy_tag", "STANDARD"),
+                zanger_pattern=h.get("zanger_pattern", ""),
+                zanger_pivot=float(h.get("zanger_pivot")) if h.get("zanger_pivot") else None
             ): h for h in holdings
         }
 
@@ -1238,7 +1345,10 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 target3=float(w.get("target3", 0)) if w.get("target3") else None,
                 target4=float(w.get("target4", 0)) if w.get("target4") else None,
                 force_network=True,
-                force_intel_refresh=force_refresh
+                force_intel_refresh=force_refresh,
+                strategy_tag=w.get("strategy_tag", "STANDARD"),
+                zanger_pattern=w.get("zanger_pattern", ""),
+                zanger_pivot=float(w.get("zanger_pivot")) if w.get("zanger_pivot") else None
             ): w for w in watchlist
         }
 
@@ -1248,6 +1358,9 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 res = future.result()
                 res["id"] = h["id"]
                 res["notes"] = h.get("notes", "")
+                res["strategy_tag"] = h.get("strategy_tag", res.get("strategy_tag", "STANDARD"))
+                res["zanger_pattern"] = h.get("zanger_pattern", res.get("zanger_pattern", ""))
+                res["zanger_pivot"] = h.get("zanger_pivot", res.get("zanger_pivot"))
                 res["created_at"] = h.get("created_at", "")
                 if "error" in res and h["id"] in prev_holdings_map:
                     restored = prev_holdings_map[h["id"]].copy()
@@ -1267,6 +1380,9 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 res["id"] = w["id"]
                 res["target_entry_price"] = w.get("target_entry_price")
                 res["notes"] = w.get("notes", "")
+                res["strategy_tag"] = w.get("strategy_tag", "STANDARD")
+                res["zanger_pattern"] = w.get("zanger_pattern", "")
+                res["zanger_pivot"] = w.get("zanger_pivot")
                 res["created_at"] = w.get("created_at", "")
                 if "error" in res and w["id"] in prev_watchlist_map:
                     restored = prev_watchlist_map[w["id"]].copy()
@@ -1354,6 +1470,15 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 "type": "danger",
                 "symbol": h["symbol"],
                 "message": f"⚠️ {h['symbol']} NEWS/FILING RISK ALERT: {assess.get('should_fear_summary', '')}"
+            })
+
+        # Dan Zanger Coaching Alert (Exit / Trim / Rotate)
+        zc = h.get("zanger_coaching")
+        if zc and zc.get("urgency") in ("CRITICAL", "HIGH", "ACTIONABLE"):
+            risk_alerts.append({
+                "type": "danger" if zc["badge"] == "danger" else ("warning" if zc["badge"] == "warning" else "success"),
+                "symbol": h["symbol"],
+                "message": f"🏆 DAN ZANGER COACH ({h['symbol']} - {zc['action']}): {zc['message']}"
             })
 
     # History Performance Stats & Annualized Rate of Return
@@ -1628,6 +1753,9 @@ def add_portfolio_item(item_type: str, item_data: dict, portfolio_id: str = None
             "target2": float(item_data.get("target2")) if item_data.get("target2") else None,
             "target3": float(item_data.get("target3")) if item_data.get("target3") else None,
             "target4": float(item_data.get("target4")) if item_data.get("target4") else None,
+            "strategy_tag": (item_data.get("strategy_tag") or "STANDARD").upper().strip(),
+            "zanger_pattern": (item_data.get("zanger_pattern") or "").strip(),
+            "zanger_pivot": float(item_data.get("zanger_pivot")) if item_data.get("zanger_pivot") else None,
             "notes": item_data.get("notes", "").strip(),
             "created_at": datetime.now().isoformat()
         }
@@ -1654,6 +1782,9 @@ def add_portfolio_item(item_type: str, item_data: dict, portfolio_id: str = None
             "target2": float(item_data.get("target2")) if item_data.get("target2") else None,
             "target3": float(item_data.get("target3")) if item_data.get("target3") else None,
             "target4": float(item_data.get("target4")) if item_data.get("target4") else None,
+            "strategy_tag": (item_data.get("strategy_tag") or "STANDARD").upper().strip(),
+            "zanger_pattern": (item_data.get("zanger_pattern") or "").strip(),
+            "zanger_pivot": float(item_data.get("zanger_pivot")) if item_data.get("zanger_pivot") else None,
             "notes": item_data.get("notes", "").strip(),
             "created_at": datetime.now().isoformat()
         }
@@ -1747,6 +1878,12 @@ def update_portfolio_item(item_type: str, item_id: str, updated_data: dict, port
                         h["target3"] = float(updated_data["target3"]) if updated_data["target3"] else None
                     if "target4" in updated_data:
                         h["target4"] = float(updated_data["target4"]) if updated_data["target4"] else None
+                    if "strategy_tag" in updated_data:
+                        h["strategy_tag"] = (updated_data["strategy_tag"] or "STANDARD").upper().strip()
+                    if "zanger_pattern" in updated_data:
+                        h["zanger_pattern"] = (updated_data["zanger_pattern"] or "").strip()
+                    if "zanger_pivot" in updated_data:
+                        h["zanger_pivot"] = float(updated_data["zanger_pivot"]) if updated_data["zanger_pivot"] else None
                     if "notes" in updated_data:
                         h["notes"] = updated_data["notes"].strip()
                     found = True
@@ -1768,6 +1905,8 @@ def update_portfolio_item(item_type: str, item_id: str, updated_data: dict, port
                         w["target3"] = float(updated_data["target3"]) if updated_data["target3"] else None
                     if "target4" in updated_data:
                         w["target4"] = float(updated_data["target4"]) if updated_data["target4"] else None
+                    if "strategy_tag" in updated_data:
+                        w["strategy_tag"] = (updated_data["strategy_tag"] or "STANDARD").upper().strip()
                     if "notes" in updated_data:
                         w["notes"] = updated_data["notes"].strip()
                     found = True

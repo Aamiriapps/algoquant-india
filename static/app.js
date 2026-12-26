@@ -1586,8 +1586,8 @@ function renderZangerSection() {
                             <i class="fa-solid fa-shield-halved text-green"></i>
                             <strong>Beginner Safe Sizing:</strong>
                             ${s.is_actionable
-                                ? `Buy Max <strong class="text-gold" style="font-family:var(--font-mono);">${shares} Shares</strong> at ~₹${Number(entry).toLocaleString('en-IN')} (Capital: <strong>₹${capRequired.toLocaleString('en-IN')}</strong> / ${capPct}% of account)`
-                                : `<strong class="text-amber">DO NOT BUY NOW</strong> — Already +${s.pct_from_pivot}% above pivot (violates +5% Zanger rule)`}
+                    ? `Buy Max <strong class="text-gold" style="font-family:var(--font-mono);">${shares} Shares</strong> at ~₹${Number(entry).toLocaleString('en-IN')} (Capital: <strong>₹${capRequired.toLocaleString('en-IN')}</strong> / ${capPct}% of account)`
+                    : `<strong class="text-amber">DO NOT BUY NOW</strong> — Already +${s.pct_from_pivot}% above pivot (violates +5% Zanger rule)`}
                         </div>
                         <div style="font-family:var(--font-mono); font-size:0.78rem; color:var(--text-secondary);">
                             Guaranteed Max Loss if SL Hits: <strong class="text-red">₹${actualLoss.toLocaleString('en-IN')}</strong>
@@ -1619,6 +1619,9 @@ function renderZangerSection() {
                             ${s.sl_dan_zanger_found ? `<span>&bull;</span><span>Prev Candle Low SL: <strong>₹${Number(s.sl_dan_zanger).toLocaleString('en-IN')}</strong></span>` : ''}
                         </div>
                         <div class="card-btn-group">
+                            <button class="btn btn-gold btn-sm btn-zanger-add-portfolio" data-symbol="${escHtml(s.symbol)}">
+                                <i class="fa-solid fa-vault"></i> Add to Portfolio (Zanger Tag)
+                            </button>
                             <button class="btn btn-secondary btn-sm btn-zanger-intel" data-symbol="${escHtml(s.symbol)}" data-name="${escHtml(s.name)}">
                                 <i class="fa-solid fa-newspaper text-cyan"></i> Verified News &amp; Filings
                             </button>
@@ -1693,6 +1696,14 @@ function renderZangerSection() {
             const sym = btn.dataset.symbol;
             const match = state.signals.find(x => x.symbol === sym) || sym;
             openChartModal(match);
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-zanger-add-portfolio').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = btn.dataset.symbol;
+            const match = state.signals.find(x => x.symbol === sym);
+            if (match) openZangerAddModal(match);
         });
     });
 
@@ -2382,6 +2393,7 @@ const portfolioState = {
     activeSubtab: 'holdings',
     addType: 'watchlist',
     pendingConfirmAction: null,
+    holdingsFilter: 'all',
     allPortfolios: [],
     activePortfolioId: 'default',
     activePortfolioName: 'Main Swing Portfolio',
@@ -3203,18 +3215,47 @@ function renderHoldings() {
     const container = document.getElementById('holdings-list-container');
     if (!container) return;
 
-    if (portfolioState.holdings.length === 0) {
+    // Wire Holdings Filter Pills cleanly
+    const filterBar = document.getElementById('holdings-filter-bar');
+    if (filterBar) {
+        filterBar.querySelectorAll('[data-hfilter]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.hfilter === (portfolioState.holdingsFilter || 'all'));
+            btn.onclick = () => {
+                portfolioState.holdingsFilter = btn.dataset.hfilter || 'all';
+                renderHoldings();
+            };
+        });
+    }
+
+    let listToShow = [...(portfolioState.holdings || [])];
+    if (portfolioState.holdingsFilter === 'zanger') {
+        listToShow = listToShow.filter(h => (h.strategy_tag || '').toUpperCase() === 'DAN_ZANGER');
+    } else if (portfolioState.holdingsFilter === 'action') {
+        listToShow = listToShow.filter(h =>
+            h.urgency === 'CRITICAL' ||
+            h.urgency === 'HIGH' ||
+            h.urgency === 'ACTIONABLE' ||
+            (h.zanger_coaching && ['CRITICAL', 'HIGH', 'ACTIONABLE'].includes(h.zanger_coaching.urgency))
+        );
+    }
+
+    if (listToShow.length === 0) {
+        const emptyMsg = portfolioState.holdingsFilter === 'zanger'
+            ? 'No Dan Zanger tagged holdings yet. Use "Add to Portfolio (Zanger Tag)" inside Dan Zanger Lab or edit any holding to tag it!'
+            : (portfolioState.holdingsFilter === 'action'
+                ? 'No urgent Exit or Trim alerts right now — your open positions are holding cleanly!'
+                : 'Enter a stock you own above, select "Already Bought", and let the system calculate real-time exit and trailing stop-loss signals.');
         container.innerHTML = `
             <div class="empty-container">
                 <i class="fa-solid fa-vault empty-icon"></i>
-                <div class="empty-title">No Active Holdings Recorded</div>
-                <div class="empty-desc">Enter a stock you own above, select "Already Bought", and let the system calculate real-time exit and trailing stop-loss signals.</div>
+                <div class="empty-title">No Matching Holdings</div>
+                <div class="empty-desc">${emptyMsg}</div>
             </div>
         `;
         return;
     }
 
-    container.innerHTML = portfolioState.holdings.map(h => {
+    container.innerHTML = listToShow.map(h => {
         if (h.error) {
             return `
                 <div class="holding-card border-critical">
@@ -3251,6 +3292,11 @@ function renderHoldings() {
                         <div>
                             <div class="p-name">${h.name}</div>
                             <span class="p-sector-badge">${h.sector} &bull; Bought ${h.hold_days}d ago</span>
+                            ${(h.strategy_tag || '').toUpperCase() === 'DAN_ZANGER' ? `
+                                <span class="badge badge-warning" style="font-size:0.7rem; font-weight:800; margin-left:0.35rem;">
+                                    <i class="fa-solid fa-trophy"></i> DAN ZANGER${h.zanger_pattern ? ' &bull; ' + escHtml(h.zanger_pattern) : ''}
+                                </span>
+                            ` : ''}
                             <span class="badge badge-cyan" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="Percentage allocation of total invested capital">
                                 <i class="fa-solid fa-chart-pie"></i> ${h.allocation_pct || 0}% Weight
                             </span>
@@ -3330,6 +3376,23 @@ function renderHoldings() {
 
                 <!-- Pro Trade Plan & Targets (SL, T1, T2, T3, T4) -->
                 ${renderTradePlanStrip(h.trade_plan, true)}
+
+                ${h.zanger_coaching ? `
+                    <div class="zanger-coach-box coach-${h.zanger_coaching.badge === 'danger' ? 'danger' : (h.zanger_coaching.badge === 'success' ? 'success' : 'warning')}">
+                        <div class="zanger-coach-head">
+                            <span><i class="fa-solid fa-trophy text-gold"></i> DAN ZANGER LIVE TRADE COACH</span>
+                            <span class="badge badge-${h.zanger_coaching.badge}" style="font-size:0.72rem;">${escHtml(h.zanger_coaching.action)}</span>
+                        </div>
+                        <div style="font-size:0.82rem; color:#fff; line-height:1.4;">${escHtml(h.zanger_coaching.message)}</div>
+                        <div class="zanger-coach-metrics">
+                            <span>Hard SL: <strong class="text-red">₹${Number(h.zanger_coaching.hard_sl || 0).toLocaleString('en-IN')}</strong></span>
+                            <span>10 EMA Trail: <strong class="text-cyan">₹${Number(h.zanger_coaching.ema10 || 0).toLocaleString('en-IN')}</strong></span>
+                            <span>21 EMA: <strong>₹${Number(h.zanger_coaching.ema21 || 0).toLocaleString('en-IN')}</strong></span>
+                            <span>T1 (+15% Trim 30%): <strong class="text-green">₹${Number(h.zanger_coaching.t1_trim_price || 0).toLocaleString('en-IN')}</strong></span>
+                            <span>T2 (+25% Trim 30%): <strong class="text-green">₹${Number(h.zanger_coaching.t2_trim_price || 0).toLocaleString('en-IN')}</strong></span>
+                        </div>
+                    </div>
+                ` : ''}
 
                 <!-- Real-Time Exit Verdict Box -->
                 <div class="p-verdict-box verdict-${h.verdict_badge}">
@@ -3611,6 +3674,11 @@ function renderWatchlist() {
                         <div>
                             <div class="p-name">${w.name}</div>
                             <span class="p-sector-badge">${w.sector}</span>
+                            ${(w.strategy_tag || '').toUpperCase() === 'DAN_ZANGER' ? `
+                                <span class="badge badge-warning" style="font-size:0.7rem; font-weight:800; margin-left:0.35rem;">
+                                    <i class="fa-solid fa-trophy"></i> DAN ZANGER${w.zanger_pattern ? ' &bull; ' + escHtml(w.zanger_pattern) : ''}
+                                </span>
+                            ` : ''}
                             ${w.is_reaching_sma10 ? `
                                 <span class="badge badge-amber badge-pulsing" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="${w.sma10_flag_text || 'Reaching 10 SMA'}">
                                     <i class="fa-solid fa-bell text-amber"></i> ${w.is_touching_sma10 ? 'TESTING' : 'REACHING'} 10 SMA (₹${w.sma10})
@@ -4539,8 +4607,10 @@ async function handlePortfolioAdd(e) {
     if (!sym) return;
 
     const type = portfolioState.addType; // 'holding' | 'watchlist'
+    const stratTagEl = document.getElementById('input-p-strategy-tag');
     const payload = {
-        symbol: sym
+        symbol: sym,
+        strategy_tag: stratTagEl ? stratTagEl.value : 'STANDARD'
     };
 
     if (type === 'holding') {
@@ -4621,6 +4691,8 @@ function openEditModal(type, id) {
     document.getElementById('edit-item-type').value = type;
     document.getElementById('edit-symbol').value = item.symbol;
     document.getElementById('edit-notes').value = item.notes || '';
+    const editTagEl = document.getElementById('edit-strategy-tag');
+    if (editTagEl) editTagEl.value = (item.strategy_tag || 'STANDARD').toUpperCase();
 
     const holdingFields = document.getElementById('edit-holding-fields');
     const watchlistFields = document.getElementById('edit-watchlist-fields');
@@ -4657,7 +4729,9 @@ async function handleSaveEdit(e) {
     const type = document.getElementById('edit-item-type').value;
     const modal = document.getElementById('edit-item-modal');
 
+    const editTagEl = document.getElementById('edit-strategy-tag');
     const payload = {
+        strategy_tag: editTagEl ? editTagEl.value : 'STANDARD',
         notes: document.getElementById('edit-notes').value.trim()
     };
 
@@ -4839,4 +4913,140 @@ function confirmModal(message, onConfirm) {
     portfolioState.pendingConfirmAction = onConfirm;
     modal.classList.remove('hidden');
 }
+
+// ==============================================================================
+// DAN ZANGER ONE-CLICK ADD TO PORTFOLIO MODAL (TAGGED DAN_ZANGER)
+// ==============================================================================
+async function openZangerAddModal(s) {
+    const modal = document.getElementById('zanger-add-modal');
+    if (!modal || !s) return;
+
+    const pSelect = document.getElementById('zadd-portfolio-id');
+    if (pSelect) {
+        try {
+            const resp = await fetch('/api/portfolios');
+            const meta = await resp.json();
+            const list = meta.portfolios || [];
+            const activeId = portfolioState.activePortfolioId || meta.active_portfolio_id || 'default';
+            portfolioState.allPortfolios = list;
+            pSelect.innerHTML = list.map(p =>
+                `<option value="${escHtml(p.id)}" ${p.id === activeId ? 'selected' : ''}>${escHtml(p.name)} (${p.holdings_count || 0} holdings)</option>`
+            ).join('');
+        } catch (e) {
+            pSelect.innerHTML = '<option value="default">Default Portfolio</option>';
+        }
+    }
+
+    const cap = Math.max(5000, Number(state.zangerCapital || 100000));
+    const rPct = Math.max(0.25, Math.min(3.0, Number(state.zangerRiskPct || 1.0)));
+    const maxRiskRupees = cap * (rPct / 100.0);
+    const entry = Number(s.zanger_stage === 'BREAKOUT_NOW' ? s.current_price : (s.pivot_price || s.current_price || 0));
+    const sl = Number(s.stop_loss || entry * 0.95);
+    const rps = Math.max(entry - sl, entry * 0.02);
+    const recShares = Math.max(1, Math.floor(maxRiskRupees / rps));
+
+    document.getElementById('zadd-symbol').value = s.symbol || '';
+    document.getElementById('zadd-pattern').value = s.pattern || '';
+    document.getElementById('zadd-pivot').value = s.pivot_price || '';
+    document.getElementById('zadd-t1').value = s.target1 || '';
+    document.getElementById('zadd-t2').value = s.target2 || '';
+    document.getElementById('zadd-t3').value = s.target3 || '';
+    document.getElementById('zadd-price').value = entry.toFixed(2);
+    document.getElementById('zadd-qty').value = recShares;
+    document.getElementById('zadd-sl').value = sl.toFixed(2);
+    document.getElementById('zadd-buydate').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('zadd-notes').value = `Dan Zanger ${s.pattern || 'Breakout'} (Pivot ₹${s.pivot_price || entry})`;
+    document.getElementById('zadd-type').value = s.zanger_stage === 'BREAKOUT_NOW' ? 'holding' : 'watchlist';
+    document.getElementById('zadd-subtitle').textContent = `${s.symbol} • ${s.pattern || 'Breakout'} • Pivot ₹${s.pivot_price} • Auto-tagged DAN_ZANGER`;
+
+    const qtyInp = document.getElementById('zadd-qty');
+    const holdingRow = document.getElementById('zadd-holding-row');
+    const typeSel = document.getElementById('zadd-type');
+    if (qtyInp && typeSel) {
+        qtyInp.required = (typeSel.value === 'holding');
+    }
+
+    modal.classList.remove('hidden');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const zModal = document.getElementById('zanger-add-modal');
+    const zForm = document.getElementById('zanger-add-form');
+    const zClose = document.getElementById('btn-close-zadd-modal');
+    const zCancel = document.getElementById('btn-cancel-zadd');
+    const zType = document.getElementById('zadd-type');
+
+    if (zClose && zModal) zClose.addEventListener('click', () => zModal.classList.add('hidden'));
+    if (zCancel && zModal) zCancel.addEventListener('click', () => zModal.classList.add('hidden'));
+    if (zModal) {
+        window.addEventListener('click', (e) => {
+            if (e.target === zModal) zModal.classList.add('hidden');
+        });
+    }
+    if (zType) {
+        zType.addEventListener('change', () => {
+            const qtyInp = document.getElementById('zadd-qty');
+            if (qtyInp) qtyInp.required = (zType.value === 'holding');
+        });
+    }
+
+    if (zForm && zModal) {
+        zForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const sym = document.getElementById('zadd-symbol').value.trim().toUpperCase();
+            const targetPortfolioId = document.getElementById('zadd-portfolio-id').value || portfolioState.activePortfolioId;
+            const entryType = document.getElementById('zadd-type').value;
+            const price = parseFloat(document.getElementById('zadd-price').value) || 0;
+            const qty = parseInt(document.getElementById('zadd-qty').value, 10) || 1;
+            const sl = parseFloat(document.getElementById('zadd-sl').value) || null;
+            const buyDate = document.getElementById('zadd-buydate').value;
+            const notes = document.getElementById('zadd-notes').value.trim();
+            const pattern = document.getElementById('zadd-pattern').value;
+            const pivot = parseFloat(document.getElementById('zadd-pivot').value) || null;
+            const t1 = parseFloat(document.getElementById('zadd-t1').value) || null;
+            const t2 = parseFloat(document.getElementById('zadd-t2').value) || null;
+            const t3 = parseFloat(document.getElementById('zadd-t3').value) || null;
+
+            const itemData = {
+                symbol: sym,
+                strategy_tag: 'DAN_ZANGER',
+                zanger_pattern: pattern,
+                zanger_pivot: pivot,
+                initial_sl: sl,
+                target1: t1,
+                target2: t2,
+                target3: t3,
+                notes: notes
+            };
+            if (entryType === 'holding') {
+                itemData.buy_price = price;
+                itemData.quantity = qty;
+                itemData.buy_date = buyDate;
+            } else {
+                itemData.target_entry_price = price || pivot;
+            }
+
+            try {
+                const resp = await fetch('/api/portfolio/item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: entryType, data: itemData, portfolio_id: targetPortfolioId })
+                });
+                const res = await resp.json();
+                if (res.error) {
+                    alert(res.error);
+                    return;
+                }
+                zModal.classList.add('hidden');
+                if (targetPortfolioId) portfolioState.activePortfolioId = targetPortfolioId;
+                if (typeof showNotification === 'function') {
+                    showNotification(`${sym} added to Portfolio with DAN ZANGER tag! Live Hold/Trim/Exit rules active.`, 'success');
+                }
+            } catch (err) {
+                console.error('Zanger Portfolio Add Error:', err);
+                alert('Failed to save to portfolio.');
+            }
+        });
+    }
+});
 
