@@ -181,7 +181,7 @@ def index():
 
 @app.route("/favicon.ico")
 def favicon():
-    return send_from_directory("static", "nalain-logo.svg", mimetype="image/svg+xml")
+    return send_from_directory("static", "nalain-logo.png", mimetype="image/png")
 
 MARKET_STATUS_CACHE = {
     "data": None,
