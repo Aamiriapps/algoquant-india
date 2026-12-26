@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Nalain Sharif Emblem">
+  <defs>
+    <linearGradient id="nalainBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#070b14"/>
+    </linearGradient>
+    <linearGradient id="nalainGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="nalainGoldSoft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="nalainRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Badge Container -->
+  <rect x="3" y="3" width="122" height="122" rx="28" fill="url(#nalainBg)" stroke="url(#nalainRim)" stroke-width="2.5"/>
+
+  <!-- Subtle Inner Glow Ring -->
+  <circle cx="64" cy="64" r="50" fill="none" stroke="rgba(245,158,11,0.12)" stroke-width="1"/>
+
+  <!-- Outer Na'lain Sharif Silhouette -->
+  <path d="M64 14
+           C 74 18, 91 30, 90 45
+           C 89 56, 81 62, 80 69
+           C 79 77, 87 84, 86 95
+           C 85 107, 75 113, 64 113
+           C 53 113, 43 107, 42 95
+           C 41 84, 49 77, 48 69
+           C 47 62, 39 56, 38 45
+           C 37 30, 54 18, 64 14 Z"
+        fill="url(#nalainGoldSoft)"
+        stroke="url(#nalainGold)"
+        stroke-width="3.6"
+        stroke-linejoin="round"/>
+
+  <!-- Inner Double Contour -->
+  <path d="M64 21
+           C 72 25, 85 34, 84 46
+           C 83 55, 76 61, 75 69
+           C 74 77, 81 84, 80 94
+           C 79 103, 72 107, 64 107
+           C 56 107, 49 103, 48 94
+           C 47 84, 54 77, 53 69
+           C 52 61, 45 55, 44 46
+           C 43 34, 56 25, 64 21 Z"
+        fill="none"
+        stroke="url(#nalainGold)"
+        stroke-width="1.6"
+        stroke-opacity="0.85"
+        stroke-linejoin="round"/>
+
+  <!-- Symmetrical Twin Straps (Qibal) & Central Knot -->
+  <path d="M64 31 L64 49" stroke="url(#nalainGold)" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="64" cy="49" r="3.2" fill="url(#nalainGold)"/>
+
+  <!-- Left Strap Arch -->
+  <path d="M64 49 C 56 41, 47 44, 46 53 C 45 59, 49 63, 52 66"
+        fill="none" stroke="url(#nalainGold)" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M62 46 C 55 36, 44 39, 43 49"
+        fill="none" stroke="url(#nalainGold)" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.8"/>
+
+  <!-- Right Strap Arch -->
+  <path d="M64 49 C 72 41, 81 44, 82 53 C 83 59, 79 63, 76 66"
+        fill="none" stroke="url(#nalainGold)" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M66 46 C 73 36, 84 39, 85 49"
+        fill="none" stroke="url(#nalainGold)" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.8"/>
+
+  <!-- Waist Belt & Heel Accent -->
+  <path d="M51 70 Q 64 74 77 70" fill="none" stroke="url(#nalainGold)" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.85"/>
+  <path d="M54 91 Q 64 98 74 91" fill="none" stroke="url(#nalainGold)" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.65"/>
+</svg>

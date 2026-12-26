@@ -179,6 +179,10 @@ def background_cache_worker(mode: str):
 def index():
     return send_from_directory("static", "index.html")
 
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory("static", "nalain-logo.svg", mimetype="image/svg+xml")
+
 MARKET_STATUS_CACHE = {
     "data": None,
     "timestamp": 0
