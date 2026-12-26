@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 from algo_engine import fetch_stock_data, LIQUID_UNIVERSE
+from stock_filters import filter_out_alcohol_stocks, is_alcohol_stock
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
@@ -336,7 +337,7 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
     if not qualified:
         return qualified, [], {}, {"sectors": [], "benchmark": {"nifty_1d": 0.0, "nifty_1w": 0.0}}
 
-    # 1. Resolve verified industries cleanly
+    # 1. Resolve verified industries cleanly and strip any alcohol-related stocks revealed by industry metadata
     try:
         from industry_mapper import resolve_industries
         ind_map = resolve_industries([
@@ -345,6 +346,22 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
         ])
     except Exception:
         ind_map = {}
+
+    filtered_qualified = []
+    for s in qualified:
+        sym_u = (s.get("symbol") or "").upper()
+        ind_info = ind_map.get(sym_u, {})
+        if is_alcohol_stock(
+            sym_u,
+            name=s.get("name", ""),
+            sector=ind_info.get("industry", s.get("sector", "")),
+            sub_industry=ind_info.get("sub_industry", ""),
+        ):
+            continue
+        filtered_qualified.append(s)
+    qualified = filtered_qualified
+    if not qualified:
+        return qualified, [], {}, {"sectors": [], "benchmark": {"nifty_1d": 0.0, "nifty_1w": 0.0}}
 
     # 2. Fetch Nifty 50 1D/1W/3M return benchmark once for exact RS & rotation alpha
     nifty_day_pct = 0.0
@@ -671,7 +688,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
 
     from screener_momentum import fetch_screener_in_screen, enrich_momentum_stock, USER_SCREEN_URL
 
-    raw_stocks = fetch_screener_in_screen("4103939")
+    raw_stocks = filter_out_alcohol_stocks(fetch_screener_in_screen("4103939"))
     qualified = []
     filtered_out_low_vol = 0
     if raw_stocks:

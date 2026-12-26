@@ -6,6 +6,7 @@ import urllib.request
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
+from stock_filters import filter_out_alcohol_stocks, is_alcohol_stock
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 UNIVERSE_CACHE_FILE = os.path.join(CACHE_DIR, "dynamic_universe.json")
@@ -516,6 +517,7 @@ MASTER_NSE_UNIVERSE = [
     {"symbol": "ZYDUSWELL", "name": "Zydus Wellness Ltd.", "sector": "Fast Moving Consumer Goods"},
     {"symbol": "ECLERX", "name": "eClerx Services Ltd.", "sector": "Services"},
 ]
+MASTER_NSE_UNIVERSE = filter_out_alcohol_stocks(MASTER_NSE_UNIVERSE)
 
 
 def fetch_nifty500_from_nse() -> list:
@@ -539,10 +541,12 @@ def fetch_nifty500_from_nse() -> list:
                 if sym == "DUMMYHEG":
                     sym = "HEG"
                     name = "HEG Ltd."
+                if is_alcohol_stock(sym, name=name, sector=sector):
+                    continue
                 if sym not in seen:
                     seen.add(sym)
                     clean_list.append({"symbol": sym, "name": name, "sector": sector})
-            if len(clean_list) >= 490:
+            if len(clean_list) >= 480:
                 return clean_list
     except Exception as e:
         print(f"[Dynamic Universe] Note: NSE fetch fallback to built-in universe ({e})")
@@ -554,7 +558,11 @@ def load_cached_universe() -> dict:
         try:
             with open(UNIVERSE_CACHE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                if data and isinstance(data, dict) and "stocks" in data and len(data["stocks"]) >= 500:
+                if data and isinstance(data, dict) and "stocks" in data and len(data["stocks"]) >= 480:
+                    data["stocks"] = filter_out_alcohol_stocks(data["stocks"])
+                    data["total_stocks"] = len(data["stocks"])
+                    if "top_momentum_leaders" in data:
+                        data["top_momentum_leaders"] = filter_out_alcohol_stocks(data["top_momentum_leaders"])
                     return data
         except Exception as e:
             print(f"Error loading dynamic universe cache: {e}")
@@ -576,8 +584,8 @@ def get_active_universe() -> list:
     otherwise initializes cache with master Nifty 500 universe.
     """
     cached = load_cached_universe()
-    if cached and "stocks" in cached and len(cached["stocks"]) >= 500:
-        return cached["stocks"]
+    if cached and "stocks" in cached and len(cached["stocks"]) >= 480:
+        return filter_out_alcohol_stocks(cached["stocks"])
     
     # Initialize cache with master Nifty 500 universe
     initial_data = {

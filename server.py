@@ -12,6 +12,7 @@ import numpy as np
 from flask import Flask, jsonify, request, send_from_directory, Response
 from flask_cors import CORS
 from algo_engine import run_full_scan, get_chart_data, LIQUID_UNIVERSE
+from stock_filters import filter_out_alcohol_stocks
 try:
     from dynamic_universe import get_active_universe, refresh_dynamic_momentum_universe, load_cached_universe
 except ImportError:
@@ -79,6 +80,9 @@ def load_disk_cache(mode: str):
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+                if isinstance(data, dict) and isinstance(data.get("signals"), list):
+                    data["signals"] = filter_out_alcohol_stocks(data["signals"])
+                    data["total_triggers_found"] = len(data["signals"])
                 return data
         except Exception as e:
             print(f"Error loading {mode} cache from disk: {e}")

@@ -38,6 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 from algo_engine import fetch_stock_data, compute_dan_zanger_sl
+from stock_filters import filter_out_alcohol_stocks, is_alcohol_stock
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
@@ -120,6 +121,8 @@ def fetch_screener_in_screen(screen_id: str = "4103939", max_pages: int = 10) ->
                         return None
 
                 cleaned_name = html.unescape(cols[1]).strip()
+                if is_alcohol_stock(sym, name=cleaned_name):
+                    continue
 
                 stocks.append({
                     "sno": cols[0].rstrip('.'),
@@ -176,6 +179,8 @@ def enrich_momentum_stock(stock: dict) -> dict:
     """
     sym = stock["symbol"]
     name = stock["name"]
+    if is_alcohol_stock(sym, name=name):
+        return None
     
     # Map BSE-only numeric tickers to recognized symbols for live Yahoo candles and interactive charts
     if sym == "512399":
@@ -426,8 +431,8 @@ def run_momentum_screener(top_n: int = None, max_workers: int = 15, force_refres
         except Exception:
             pass
 
-    # 1. Fetch raw screen results from Screener.in
-    raw_stocks = fetch_screener_in_screen("4103939")
+    # 1. Fetch raw screen results from Screener.in (excluding alcohol stocks)
+    raw_stocks = filter_out_alcohol_stocks(fetch_screener_in_screen("4103939"))
     if not raw_stocks:
         print("[SCREENER.IN] Warning: No stocks fetched from screener.in screen.")
     
@@ -442,9 +447,10 @@ def run_momentum_screener(top_n: int = None, max_workers: int = 15, force_refres
     # 3. Enrich RS Rating, vs Nifty Alpha, and Verified Industries
     try:
         from screener_rsi import enrich_rs_metrics_and_industries
-        qualified, _, _ = enrich_rs_metrics_and_industries(qualified)
+        qualified, _, _, _ = enrich_rs_metrics_and_industries(qualified)
     except Exception:
         pass
+    qualified = filter_out_alcohol_stocks(qualified)
 
     # 4. Default sort order is based on RS Rating & RSI high to low
     qualified.sort(key=lambda x: (float(x.get("rs_rating", 0.0)), float(x.get("rsi14", 0.0))), reverse=True)

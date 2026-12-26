@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from requests.adapters import HTTPAdapter
 import numpy as np
 import pandas as pd
+from stock_filters import filter_out_alcohol_stocks, is_alcohol_stock
 
 if sys.platform == "win32":
     try:
@@ -309,9 +310,10 @@ LIQUID_UNIVERSE = [
     {"symbol": "GODIGIT", "name": "Go Digit General Insurance Ltd", "sector": "InsurTech / General Insurance"},
 ]
 
-# Use full Nifty 500 universe when available
-if MASTER_NSE_UNIVERSE and len(MASTER_NSE_UNIVERSE) >= 500:
+# Use full Nifty 500 universe when available (excluding alcohol-related stocks)
+if MASTER_NSE_UNIVERSE and len(MASTER_NSE_UNIVERSE) >= 480:
     LIQUID_UNIVERSE = MASTER_NSE_UNIVERSE
+LIQUID_UNIVERSE = filter_out_alcohol_stocks(LIQUID_UNIVERSE)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -1240,8 +1242,8 @@ def run_full_scan(mode: str = "daily", days_lookback: int = 14, bars_lookback: i
     t_start = time.time()
     all_signals = []
     
-    # Dynamically resolve scanning universe
-    active_universe = (get_active_universe() if get_active_universe else None) or LIQUID_UNIVERSE
+    # Dynamically resolve scanning universe (always skip alcohol stocks)
+    active_universe = filter_out_alcohol_stocks((get_active_universe() if get_active_universe else None) or LIQUID_UNIVERSE)
     
     target_fn = analyze_daily_stock if mode == "daily" else (lambda item: analyze_intraday_stock(item, bars_lookback, interval))
     

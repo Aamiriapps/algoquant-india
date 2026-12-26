@@ -24,6 +24,7 @@ import pandas as pd
 import requests
 
 from algo_engine import fetch_stock_data, LIQUID_UNIVERSE, compute_dan_zanger_sl
+from stock_filters import filter_out_alcohol_stocks, is_alcohol_stock
 
 try:
     from dynamic_universe import get_active_universe
@@ -373,7 +374,7 @@ def _build_zanger_universe(fund_hints: dict) -> list:
                 "sector": item.get("sector") or "Equities",
                 "screener_slug": sym,
             })
-    return universe
+    return filter_out_alcohol_stocks(universe)
 
 
 def detect_zanger_pattern(df: pd.DataFrame) -> dict | None:
@@ -551,6 +552,8 @@ def analyze_zanger_stock(item: dict, fund_hints: dict) -> dict | None:
     sym = item["symbol"]
     name = item["name"]
     sector = item.get("sector", "Equities")
+    if is_alcohol_stock(sym, name=name, sector=sector):
+        return None
 
     try:
         df = fetch_stock_data(sym, range_str="1y", interval="1d")
@@ -840,6 +843,8 @@ def run_zanger_screener(max_workers: int = 15, force_refresh: bool = False) -> d
                     s["sub_industry"] = info.get("sub_industry", info["industry"])
         except Exception:
             pass
+
+    setups = filter_out_alcohol_stocks(setups)
 
     # Compute RS Rank inside Zanger pool if missing from Screener.in hint
     n = len(setups)
