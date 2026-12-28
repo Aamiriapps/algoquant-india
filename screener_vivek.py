@@ -61,6 +61,97 @@ BSE_TO_NSE_ALIAS = {
     "544224": "AFCOM",
 }
 
+V40_NEXT_ALCOHOL_EXCLUDED = ["UNITDSPR", "RADICO", "UBL"]
+
+# Exact V40 Companies from Attached Sheet (after red strikethrough replacements:
+# NIFTYBEES -> LT, BANKBEES -> SBIN, WHIRLPOOL -> VOLTAS, AKZOINDIA -> MARUTI)
+V40_UNIVERSE = [
+    ("LT", "Larsen & Toubro", "Conglomerate"),
+    ("RELIANCE", "Reliance Industries", "Conglomerate"),
+    ("SBIN", "State Bank of India", "Banks"),
+    ("HDFCBANK", "HDFC Bank", "Banks"),
+    ("ICICIBANK", "ICICI Bank", "Banks"),
+    ("AXISBANK", "Axis Bank", "Banks"),
+    ("KOTAKBANK", "Kotak Mahindra Bank", "Banks"),
+    ("HCLTECH", "HCL Technologies", "IT"),
+    ("INFY", "Infosys", "IT"),
+    ("TCS", "Tata Consultancy Services", "IT"),
+    ("HDFCAMC", "HDFC AMC", "Non-Banking"),
+    ("NAM-INDIA", "Nippon Life India AMC", "Non-Banking"),
+    ("HDFCLIFE", "HDFC Life Insurance", "Non-Banking"),
+    ("ICICILIFE", "ICICI Pru Life (ICICIPRULI)", "Non-Banking"),
+    ("ICICIGI", "ICICI Lombard GIC", "Non-Banking"),
+    ("BAJAJFINSV", "Bajaj Finserv", "Non-Banking"),
+    ("BAJAJHLDNG", "Bajaj Holdings & Inv.", "Non-Banking"),
+    ("BAJFINANCE", "Bajaj Finance", "Non-Banking"),
+    ("HINDUNILVR", "Hindustan Unilever", "FMCG"),
+    ("NESTLEIND", "Nestle India", "FMCG"),
+    ("PGHH", "P&G Hygiene & Health Care", "FMCG"),
+    ("PIDILITIND", "Pidilite Industries", "FMCG"),
+    ("COLPAL", "Colgate-Palmolive", "FMCG"),
+    ("DABUR", "Dabur India", "FMCG"),
+    ("GILLETTE", "Gillette India", "FMCG"),
+    ("MARICO", "Marico", "FMCG"),
+    ("ITC", "ITC Ltd", "FMCG"),
+    ("TITAN", "Titan Company", "Consumer Products"),
+    ("PAGEIND", "Page Industries", "Consumer Products"),
+    ("BATAINDIA", "Bata India", "Consumer Products"),
+    ("HAVELLS", "Havells India", "Consumer Products"),
+    ("VOLTAS", "Voltas Ltd", "Consumer Products"),
+    ("GLAXO", "GlaxoSmithKline Pharma", "Pharma"),
+    ("ABBOTINDIA", "Abbott India (ABBOTIND)", "Pharma"),
+    ("PFIZER", "Pfizer Ltd", "Pharma"),
+    ("SANOFI", "Sanofi India", "Pharma"),
+    ("MARUTI", "Maruti Suzuki India", "Auto / Paint Repl."),
+    ("ASIANPAINT", "Asian Paints", "Paint"),
+    ("BERGEPAINT", "Berger Paints (BERGERPAINT)", "Paint"),
+    ("BAJAJ-AUTO", "Bajaj Auto", "Auto"),
+]
+
+# Exact V40 Next Companies from Attached Sheet (Alcohol companies skipped per policy)
+V40_NEXT_UNIVERSE = [
+    ("CDSL", "CDSL", "Financial Services"),
+    ("BSE", "BSE Ltd", "Financial Services"),
+    ("JIOFIN", "Jio Financial Services", "Financial Services"),
+    ("ANGELONE", "Angel One", "Financial Services"),
+    ("CAMS", "CAMS", "Financial Services"),
+    ("BAJAJHFL", "Bajaj Housing Finance", "Financial Services"),
+    ("MCX", "Multi Commodity Exchange", "Financial Services"),
+    ("ULTRACEMCO", "UltraTech Cement", "Cement"),
+    ("ACC", "ACC Ltd", "Cement"),
+    ("TEAMLEASE", "TeamLease Services", "Manpower"),
+    ("QUESS", "Quess Corp", "Manpower"),
+    ("ASTRAZEN", "AstraZeneca Pharma", "Pharma"),
+    ("CIPLA", "Cipla", "Pharma"),
+    ("ERIS", "Eris Lifesciences", "Pharma"),
+    ("LALPATHLAB", "Dr Lal PathLabs", "Pharma"),
+    ("APOLLOHOSP", "Apollo Hospitals", "Healthcare"),
+    ("MEDANTA", "Global Health (Medanta)", "Healthcare"),
+    ("FORTIS", "Fortis Healthcare", "Healthcare"),
+    ("ADANIPORTS", "Adani Ports & SEZ", "Infra"),
+    ("JSWINFRA", "JSW Infrastructure", "Infra"),
+    ("AWL", "AWL Agri Business", "Consumer Product"),
+    ("GODREJCP", "Godrej Consumer Products", "Consumer Product"),
+    ("DIXON", "Dixon Technologies", "Consumer Product"),
+    ("KAJARIACER", "Kajaria Ceramics", "Consumer Product"),
+    ("HONAUT", "Honeywell Automation", "Consumer Product"),
+    ("DMART", "Avenue Supermarts (DMart)", "Consumer Product"),
+    ("RELAXO", "Relaxo Footwears", "Consumer Product"),
+    ("BLUESTARCO", "Blue Star", "Consumer Product"),
+    ("BOSCHLTD", "Bosch Ltd", "Auto"),
+    ("EICHERMOT", "Eicher Motors", "Auto"),
+    ("MRF", "MRF Ltd", "Auto"),
+    ("M&M", "Mahindra & Mahindra", "Auto"),
+    ("TMPV", "Tata Motors PV (TATAMOTORS)", "Auto"),
+    ("HYUNDAI", "Hyundai Motor India", "Auto"),
+    ("INDHOTEL", "Indian Hotels Co.", "Hotel"),
+    ("ITCHOTELS", "ITC Hotels", "Hotel"),
+    ("UNITDSPR", "United Spirits", "Beverages"),
+    ("RADICO", "Radico Khaitan", "Beverages"),
+    ("UBL", "United Breweries", "Beverages"),
+    ("VBL", "Varun Beverages", "Beverages"),
+]
+
 # Verified Central/State PSUs, PSU Banks, PSU Insurance, Defence/Rail/Power/Energy PSUs
 KNOWN_PSU_SYMBOLS = {
     # Maharatna / Navratna / Miniratna Energy, Oil, Gas, Coal, Power & Mining PSUs
@@ -268,31 +359,38 @@ def fetch_vivek_screener_list(screen_id: str = "4183821", max_pages: int = 20) -
 
 def _fetch_tv_batch(stocks: list) -> dict:
     """
-    Fetches split-adjusted All-Time High (High.All), 52W High, CMP, and up to 32 quarters
-    of Net Income (net_income_fq_h) in INR from TradingView India Scanner in <2 seconds.
+    Fetches split-adjusted All-Time High (High.All), 52W High, CMP, P/E, MCap,
+    and up to 32 quarters of Net Income & Revenue in INR from TradingView India Scanner.
     """
     tv_map = {}
     tickers = []
+    seen_t = set()
     sym_lookup = {}
+
+    def _add_t(tv_t, orig_sym):
+        if tv_t not in seen_t:
+            seen_t.add(tv_t)
+            tickers.append(tv_t)
+            sym_lookup[tv_t] = orig_sym
+
     for s in stocks:
         sym = (s.get("symbol") or "").strip().upper()
         slug = (s.get("screener_slug") or sym).strip().upper()
         if not sym or " " in sym:
             continue
         if sym.isdigit():
-            t = f"BSE:{sym}"
-            tickers.append(t)
-            sym_lookup[t] = sym
+            _add_t(f"BSE:{sym}", sym)
         else:
-            t = f"NSE:{sym}"
-            tickers.append(t)
-            sym_lookup[t] = sym
-            if slug != sym and not " " in slug:
-                tb = f"BSE:{slug}" if slug.isdigit() else f"NSE:{slug}"
-                tickers.append(tb)
-                sym_lookup[tb] = sym
+            _add_t(f"NSE:{sym}", sym)
+            if "-" in sym:
+                _add_t(f"NSE:{sym.replace('-', '_')}", sym)
+            if slug != sym and " " not in slug:
+                _add_t(f"BSE:{slug}" if slug.isdigit() else f"NSE:{slug}", sym)
 
-    cols = ["name", "close", "High.All", "price_52_week_high", "net_income_fq_h", "sector", "industry"]
+    cols = [
+        "name", "close", "High.All", "price_52_week_high", "net_income_fq_h",
+        "sector", "industry", "price_earnings_ttm", "market_cap_basic", "total_revenue_fq_h"
+    ]
     for i in range(0, len(tickers), 160):
         chunk = tickers[i:i + 160]
         body = json.dumps({"symbols": {"tickers": chunk}, "columns": cols}).encode("utf-8")
@@ -314,14 +412,19 @@ def _fetch_tv_batch(stocks: list) -> dict:
                 if mapped_sym in tv_map and tv_ticker.startswith("BSE:"):
                     continue
                 raw_qh = d[4] if isinstance(d[4], list) else []
+                raw_rh = d[9] if (len(d) > 9 and isinstance(d[9], list)) else []
                 q_hist_cr = [round(float(v) / 1e7, 2) for v in raw_qh if v is not None]
+                r_hist_cr = [round(float(v) / 1e7, 2) for v in raw_rh if v is not None]
                 tv_map[mapped_sym] = {
                     "close": safe_num(d[1], 0.0, 2),
                     "ath": safe_num(d[2], 0.0, 2),
                     "high_52w": safe_num(d[3], 0.0, 2),
-                    "q_hist_cr": q_hist_cr,  # Newest-first! [0] = latest quarter
+                    "q_hist_cr": q_hist_cr,      # Newest-first! [0] = latest quarter
+                    "rev_hist_cr": r_hist_cr,    # Newest-first!
                     "tv_sector": d[5] or "",
                     "tv_industry": d[6] or "",
+                    "pe_ttm": safe_num(d[7], None, 1) if len(d) > 7 and d[7] is not None else None,
+                    "mcap_cr": safe_num(float(d[8]) / 1e7, 0.0, 0) if len(d) > 8 and d[8] is not None else 0.0,
                 }
         except Exception as e:
             print(f"[VIVEK] TradingView batch warning: {e}")
@@ -766,9 +869,18 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
     q_res = _evaluate_quarterly_records(stock, qcache, tv_info)
     is_highest_12q = q_res["is_highest_12q"]
     is_highest_ever = q_res["is_highest_ever_qtr"]
-    np_qtr = float(stock.get("np_qtr") or 0.0)
-    np_12m = float(stock.get("np_12m") or 0.0)
+    tv_q_hist = tv_info.get("q_hist_cr") or []
+    tv_r_hist = tv_info.get("rev_hist_cr") or []
+    np_qtr = float(stock.get("np_qtr") or (tv_q_hist[0] if tv_q_hist else 0.0) or 0.0)
+    np_12m = float(stock.get("np_12m") or (round(sum(tv_q_hist[:4]), 1) if len(tv_q_hist) >= 4 else 0.0) or 0.0)
     q_var = stock.get("profit_var_pct")
+    if q_var is None and len(tv_q_hist) >= 5 and tv_q_hist[4] != 0:
+        q_var = round(((tv_q_hist[0] - tv_q_hist[4]) / abs(tv_q_hist[4])) * 100.0, 1)
+    sales_qtr = float(stock.get("sales_qtr") or (tv_r_hist[0] if tv_r_hist else 0.0) or 0.0)
+    sales_var = stock.get("sales_var_pct")
+    if sales_var is None and len(tv_r_hist) >= 5 and tv_r_hist[4] != 0:
+        sales_var = round(((tv_r_hist[0] - tv_r_hist[4]) / abs(tv_r_hist[4])) * 100.0, 1)
+    mcap_val = float(stock.get("mcap") or tv_info.get("mcap_cr") or 0.0)
 
     # Classify PSU vs Non-PSU
     is_psu, psu_type = classify_psu(sym, stock.get("name", ""), psu_set)
@@ -795,7 +907,7 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
         earn_pts = 4
 
     roce_val = float(stock.get("roce") or 0.0)
-    pe_val = stock.get("pe")
+    pe_val = stock.get("pe") if stock.get("pe") is not None else tv_info.get("pe_ttm")
     qual_pts = min(14, int(roce_val / 3.0)) + (6 if (pe_val is not None and 5 <= pe_val <= 30) else 2)
     if 12.0 <= pct_down_top <= 55.0:
         disc_pts = 18
@@ -890,10 +1002,13 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
         "signal_state": tech["signal_state"],
         "is_highest_12q": is_highest_12q,
         "is_highest_ever_qtr": is_highest_ever,
+        "is_record_profit_price_down": bool(is_highest_ever and pct_down_top >= 5.0),
+        "is_12q_profit_price_down": bool(is_highest_12q and pct_down_top >= 5.0),
         "qtr_12_peak": q_res["qtr_12_peak"],
         "qtr_12_beat_pct": q_res["qtr_12_beat_pct"],
         "qtr_12_count": q_res["qtr_12_count"],
-        "np_qtr": np_qtr,
+        "np_qtr": round(np_qtr, 2),
+        "sales_qtr": round(sales_qtr, 2),
         "prev_peak_qtr": q_res["prev_peak_qtr"],
         "qtr_beat_pct": q_res["qtr_beat_pct"],
         "qtr_source": q_res["qtr_source"],
@@ -909,12 +1024,12 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
         "action_plan": action_plan,
         "has_ohlcv": has_ohlcv,
         "fundamentals": {
-            "mcap": stock.get("mcap", 0.0),
-            "np": np_qtr,
-            "np_12m": np_12m,
+            "mcap": round(mcap_val, 0),
+            "np": round(np_qtr, 2),
+            "np_12m": round(np_12m, 2),
             "np_growth_pct": q_var if q_var is not None else 0.0,
-            "sales": stock.get("sales_qtr", 0.0),
-            "sales_growth_pct": stock.get("sales_var_pct") if stock.get("sales_var_pct") is not None else 0.0,
+            "sales": round(sales_qtr, 2),
+            "sales_growth_pct": sales_var if sales_var is not None else 0.0,
             "roce": roce_val,
             "pe": pe_val,
             "div_yield": stock.get("div_yield", 0.0),
@@ -947,17 +1062,50 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
                 if (
                     cached.get("status") == "success"
                     and cached.get("signals")
+                    and cached.get("v40_signals")
                     and "psu_count" in (cached.get("summary") or {})
                 ):
                     cached["signals"] = filter_out_alcohol_stocks(cached["signals"])
+                    cached["v40_signals"] = filter_out_alcohol_stocks(cached["v40_signals"])
                     return cached
         except Exception:
             pass
 
     raw_stocks = fetch_vivek_screener_list("4183821")
+    raw_by_sym = {s["symbol"].upper(): s for s in raw_stocks}
     psu_set = fetch_psu_symbols()
     qcache = _load_quarters_cache()
-    tv_map = _fetch_tv_batch(raw_stocks) if raw_stocks else {}
+
+    # Combine Screener 4183821 + V40 + V40 Next symbols (filtering alcohol stocks) for one fast TV batch
+    v40_defs = []
+    for sym, nm, cat in V40_UNIVERSE:
+        if not is_alcohol_stock(sym, name=nm):
+            v40_defs.append((sym.upper(), nm, cat, "V40"))
+    for sym, nm, cat in V40_NEXT_UNIVERSE:
+        if not is_alcohol_stock(sym, name=nm):
+            v40_defs.append((sym.upper(), nm, cat, "V40Next"))
+
+    extra_v40_raw = []
+    for sym_u, nm, cat, grp in v40_defs:
+        if sym_u not in raw_by_sym:
+            extra_v40_raw.append({
+                "sno": "",
+                "symbol": sym_u,
+                "screener_slug": sym_u,
+                "name": nm,
+                "cmp": 0.0,
+                "pe": None,
+                "mcap": 0.0,
+                "div_yield": 0.0,
+                "np_qtr": 0.0,
+                "profit_var_pct": None,
+                "sales_qtr": 0.0,
+                "sales_var_pct": None,
+                "roce": 0.0,
+                "np_12m": 0.0,
+            })
+
+    tv_map = _fetch_tv_batch(raw_stocks + extra_v40_raw) if (raw_stocks or extra_v40_raw) else {}
 
     enriched = []
     if raw_stocks:
@@ -966,20 +1114,48 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
                 if item:
                     enriched.append(item)
 
-    if enriched and resolve_industries is not None:
+    enriched_by_sym = {s["symbol"].upper(): s for s in enriched}
+    v40_extra_enriched = {}
+    if extra_v40_raw:
+        with ThreadPoolExecutor(max_workers=max_workers) as ex:
+            for item in ex.map(lambda s: _enrich_vivek_stock(s, qcache, tv_map, psu_set), extra_v40_raw):
+                if item:
+                    v40_extra_enriched[item["symbol"].upper()] = item
+
+    # Resolve verified NSE industries across both Screener and V40/V40Next sets
+    combined_for_ind = enriched + list(v40_extra_enriched.values())
+    if combined_for_ind and resolve_industries is not None:
         try:
             ind_map = resolve_industries([
                 {"symbol": s["symbol"], "screener_slug": s.get("screener_slug", s["symbol"])}
-                for s in enriched
+                for s in combined_for_ind
             ])
-            for s in enriched:
+            for s in combined_for_ind:
                 info = ind_map.get(s["symbol"].upper())
                 if info and info.get("industry"):
                     s["sector"] = info["industry"]
                     s["sub_industry"] = info.get("sub_industry", info["industry"])
         except Exception:
             pass
+
     enriched = filter_out_alcohol_stocks(enriched)
+    enriched_by_sym = {s["symbol"].upper(): s for s in enriched}
+
+    # Build V40 & V40Next standalone payload sorted strictly by % Down from Top
+    v40_signals = []
+    for sym_u, nm, cat, grp in v40_defs:
+        base = enriched_by_sym.get(sym_u) or v40_extra_enriched.get(sym_u)
+        if not base:
+            continue
+        item = dict(base)
+        item["v40_group"] = grp
+        item["v40_category"] = cat
+        v40_signals.append(item)
+    v40_signals = filter_out_alcohol_stocks(v40_signals)
+    v40_signals.sort(
+        key=lambda x: (float(x.get("pct_down_from_high", 0.0)), float(x.get("qtr_12_beat_pct", 0.0))),
+        reverse=True,
+    )
 
     # Strict default sort: % Down from Top (deepest drop first)
     enriched.sort(
@@ -987,12 +1163,11 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
         reverse=True,
     )
 
-    # Launch polite Screener 13Q background verification for any uncached positive-profit names
-    hydrate_slugs = [
-        s.get("screener_slug", s["symbol"])
-        for s in enriched
-        if s.get("np_qtr", 0) > 0
-    ]
+    # Launch polite Screener 13Q background verification
+    hydrate_slugs = list(dict.fromkeys(
+        [s.get("screener_slug", s["symbol"]) for s in enriched if s.get("np_qtr", 0) > 0]
+        + [s.get("screener_slug", s["symbol"]) for s in v40_signals]
+    ))
     if hydrate_slugs:
         threading.Thread(target=_hydrate_screener_quarters_async, args=(hydrate_slugs,), daemon=True).start()
 
@@ -1006,17 +1181,21 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
         reverse=True,
     )
 
+    v40_only = [s for s in v40_signals if s.get("v40_group") == "V40"]
+    v40_next_only = [s for s in v40_signals if s.get("v40_group") == "V40Next"]
+
     t_elapsed = round(time.time() - t_start, 2)
     payload = {
         "status": "success",
         "mode": "vivek",
-        "strategy": "Vivek Singhal Value Investing — PSU vs Non-PSU & 12Q Record Profits",
+        "strategy": "Vivek Singhal Value Investing — PSU vs Non-PSU, V40 & V40 Next",
         "source_url": VIVEK_SCREEN_URL,
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "scan_duration_sec": t_elapsed,
         "total_scanned_stocks": len(raw_stocks),
         "total_triggers_found": len(enriched),
         "signals": enriched,
+        "v40_signals": v40_signals,
         "summary": {
             "total_screen_stocks": len(enriched),
             "psu_count": len(psu_list),
@@ -1026,6 +1205,12 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
             "highest_12q_count": len(highest_12q_list),
             "highest_qtr_profit_count": len(highest_ever_list),
             "top_high_return_picks_count": len(best_picks),
+            "v40_count": len(v40_only),
+            "v40_next_count": len(v40_next_only),
+            "v40_record_down_count": sum(1 for s in v40_only if s.get("is_record_profit_price_down")),
+            "v40_next_record_down_count": sum(1 for s in v40_next_only if s.get("is_record_profit_price_down")),
+            "v40_12q_down_count": sum(1 for s in v40_signals if s.get("is_12q_profit_price_down")),
+            "v40_alcohol_skipped": V40_NEXT_ALCOHOL_EXCLUDED,
             "actionable_buys": len(best_picks),
             "actionable_sells": 0,
             "not_suitable": max(0, len(enriched) - len(highest_12q_list)),

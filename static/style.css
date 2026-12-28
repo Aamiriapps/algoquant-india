@@ -4628,6 +4628,46 @@ body {
     color: #a5f3fc;
 }
 
+.vivek-section-card.v40-card {
+    border-color: rgba(250, 204, 21, 0.38);
+}
+
+.vivek-section-card.v40next-card {
+    border-color: rgba(168, 85, 247, 0.35);
+}
+
+.vivek-section-header.v40 {
+    background: linear-gradient(90deg, rgba(250, 204, 21, 0.16), rgba(15, 23, 42, 0.65));
+}
+
+.vivek-section-header.v40next {
+    background: linear-gradient(90deg, rgba(168, 85, 247, 0.16), rgba(15, 23, 42, 0.65));
+}
+
+.v40-rec-down-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(250, 204, 21, 0.22));
+    color: #fde68a;
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    border-radius: 6px;
+    padding: 0.18rem 0.48rem;
+    font-size: 0.67rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.v40-pat-desc {
+    display: block;
+    font-size: 0.69rem;
+    color: var(--text-secondary);
+    max-width: 240px;
+    white-space: normal;
+    line-height: 1.3;
+    margin-top: 0.18rem;
+}
+
 
 
 

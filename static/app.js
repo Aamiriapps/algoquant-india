@@ -22,6 +22,9 @@ const state = {
     vivekPatternFilter: 'ALL',
     vivekQtrFilter: 'ALL',       // 'ALL' | 'HIGHEST_12Q' | 'HIGHEST_EVER' | 'TOP_PICK'
     vivekPsuView: 'BOTH',        // 'BOTH' | 'PSU' | 'NON_PSU'
+    vivekV40Filter: 'ALL',       // 'ALL' | 'RECORD_DOWN' | '12Q_DOWN' | 'BULLISH_PATTERNS'
+    vivekV40View: 'BOTH',        // 'BOTH' | 'V40' | 'V40Next'
+    vivekV40Pat: 'ALL',
     summary: {},
     activeTab: 'core',       // 'core' | 'enhanced' | 'industries' | 'sector_rotation' | 'zanger_*' | 'vivek_*'
     activeFilter: 'actionable', // Default: Only show genuine actionable stocks that qualify the entry filter
@@ -388,12 +391,13 @@ function setMode(newMode) {
     const tabZangerAllBtn = document.getElementById('tab-zanger-all-btn');
     const tabZangerPlaybookBtn = document.getElementById('tab-zanger-playbook-btn');
     const tabVivekAllBtn = document.getElementById('tab-vivek-all-btn');
+    const tabVivekV40Btn = document.getElementById('tab-vivek-v40-btn');
     const tabVivekHighestBtn = document.getElementById('tab-vivek-highest-btn');
     const tabVivekBestBtn = document.getElementById('tab-vivek-best-btn');
     const filterPillsWrap = document.getElementById('filter-pills-container');
 
     const hideAllExtraTabs = () => {
-        [tabIndustriesBtn, tabSectorRotationBtn, tabZangerReadyBtn, tabZangerBreakoutBtn, tabZangerAllBtn, tabZangerPlaybookBtn, tabVivekAllBtn, tabVivekHighestBtn, tabVivekBestBtn].forEach(b => {
+        [tabIndustriesBtn, tabSectorRotationBtn, tabZangerReadyBtn, tabZangerBreakoutBtn, tabZangerAllBtn, tabZangerPlaybookBtn, tabVivekAllBtn, tabVivekV40Btn, tabVivekHighestBtn, tabVivekBestBtn].forEach(b => {
             if (b) b.classList.add('hidden');
         });
     };
@@ -403,6 +407,7 @@ function setMode(newMode) {
         if (tabCoreBtn) tabCoreBtn.classList.add('hidden');
         if (tabEnhancedBtn) tabEnhancedBtn.classList.add('hidden');
         if (tabVivekAllBtn) tabVivekAllBtn.classList.remove('hidden');
+        if (tabVivekV40Btn) tabVivekV40Btn.classList.remove('hidden');
         if (tabVivekHighestBtn) tabVivekHighestBtn.classList.remove('hidden');
         if (tabVivekBestBtn) tabVivekBestBtn.classList.remove('hidden');
         if (filterPillsWrap) filterPillsWrap.classList.add('hidden');
@@ -1772,6 +1777,295 @@ function renderZangerSection() {
     });
 }
 
+// Render Vivek Singhal V40 & V40 Next Separate Sections
+function renderVivekV40Section(sortFn) {
+    const vData = state.vivekData || {};
+    const vSum = vData.summary || {};
+    let allV40 = [...(vData.v40_signals || [])];
+
+    const v40RawCount = allV40.filter(s => s.v40_group === 'V40').length;
+    const v40NextRawCount = allV40.filter(s => s.v40_group === 'V40Next').length;
+    const recDownCount = allV40.filter(s => s.is_record_profit_price_down).length;
+    const q12DownCount = allV40.filter(s => s.is_12q_profit_price_down).length;
+    const bullishPatCount = allV40.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily')).length;
+    const skippedAlc = (vSum.v40_alcohol_skipped || ['UNITDSPR', 'RADICO', 'UBL']).join(', ');
+
+    let filtered = allV40;
+    if (state.vivekV40Filter === 'RECORD_DOWN') {
+        filtered = filtered.filter(s => s.is_record_profit_price_down);
+    } else if (state.vivekV40Filter === '12Q_DOWN') {
+        filtered = filtered.filter(s => s.is_12q_profit_price_down);
+    } else if (state.vivekV40Filter === 'BULLISH_PATTERNS') {
+        filtered = filtered.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily'));
+    }
+
+    if (state.vivekV40Pat && state.vivekV40Pat !== 'ALL') {
+        filtered = filtered.filter(s => (s.pattern || '').toLowerCase().includes(state.vivekV40Pat.toLowerCase()));
+    }
+
+    if (state.searchQuery) {
+        filtered = filtered.filter(s =>
+            (s.symbol || '').toLowerCase().includes(state.searchQuery) ||
+            (s.name || '').toLowerCase().includes(state.searchQuery) ||
+            (s.v40_category || '').toLowerCase().includes(state.searchQuery) ||
+            (s.sector || '').toLowerCase().includes(state.searchQuery) ||
+            (s.pattern || '').toLowerCase().includes(state.searchQuery)
+        );
+    }
+
+    filtered = sortFn(filtered);
+    const v40List = filtered.filter(s => s.v40_group === 'V40');
+    const v40NextList = filtered.filter(s => s.v40_group === 'V40Next');
+
+    const renderQtrResultMark = (s) => {
+        const fund = s.fundamentals || {};
+        const yoy = fund.np_growth_pct;
+        const yoyHtml = (yoy !== undefined && yoy !== null)
+            ? `<span class="${yoy >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${yoy >= 0 ? '+' : ''}${yoy}% YoY</span>`
+            : '';
+        return `
+            <div style="display:flex; flex-direction:column; gap:0.2rem;">
+                <div><strong>₹${Number(s.np_qtr || 0).toLocaleString('en-IN')} Cr</strong> ${yoyHtml}</div>
+                ${s.is_record_profit_price_down
+                    ? `<span class="v40-rec-down-badge" title="${escHtml(s.qtr_summary || '')}"><i class="fa-solid fa-fire"></i> HIGHEST-EVER QTR + DOWN (-${s.pct_down_from_high}%)</span>`
+                    : (s.is_highest_ever_qtr
+                        ? `<span class="badge badge-gold" style="font-size:0.65rem;">HIGHEST-EVER QTR</span>`
+                        : (s.is_12q_profit_price_down
+                            ? `<span class="vivek-mark-12q" title="${escHtml(s.qtr_summary || '')}"><i class="fa-solid fa-crown"></i> 12Q HIGHEST + DOWN (+${s.qtr_12_beat_pct}%)</span>`
+                            : (s.is_highest_12q
+                                ? `<span class="vivek-mark-12q"><i class="fa-solid fa-crown"></i> 12Q HIGHEST</span>`
+                                : `<small style="color:var(--text-muted); font-size:0.68rem;">${escHtml(s.qtr_summary || '--')}</small>`)))}
+            </div>
+        `;
+    };
+
+    const renderV40Table = (title, subtitle, toneCls, hdrCls, iconCls, rows) => {
+        const recCnt = rows.filter(x => x.is_record_profit_price_down).length;
+        const q12Cnt = rows.filter(x => x.is_highest_12q).length;
+        return `
+            <div class="vivek-section-card ${toneCls}">
+                <div class="vivek-section-header ${hdrCls}">
+                    <div class="vivek-section-title-wrap">
+                        <i class="${iconCls}" style="font-size:1.15rem;"></i>
+                        <div>
+                            <h3 class="vivek-section-title">${escHtml(title)} (${rows.length})</h3>
+                            <div style="font-size:0.75rem; color:var(--text-secondary);">${escHtml(subtitle)}</div>
+                        </div>
+                    </div>
+                    <div class="vivek-section-stats">
+                        <span class="v40-rec-down-badge"><i class="fa-solid fa-fire"></i> ${recCnt} Record Qtr + Down</span>
+                        <span class="vivek-mark-12q"><i class="fa-solid fa-crown"></i> ${q12Cnt} 12Q Peak</span>
+                    </div>
+                </div>
+                ${rows.length === 0 ? `
+                    <div style="padding:1.4rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">
+                        No companies in this group match your current filters.
+                    </div>
+                ` : `
+                    <div class="rs-ind-table-wrap">
+                        <table class="rs-ind-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Stock &amp; Sheet Group</th>
+                                    <th>CMP (₹)</th>
+                                    <th>Top (₹)</th>
+                                    <th>% Down from Top</th>
+                                    <th>Upside</th>
+                                    <th>Quarterly Result &amp; Record Status</th>
+                                    <th>Chart Pattern Getting Created</th>
+                                    <th>SL / Target 1</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rows.map((s, idx) => {
+                                    const isBullPat = !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily');
+                                    return `
+                                    <tr class="${s.is_record_profit_price_down ? 'vivek-row-12q' : ''}">
+                                        <td><strong>${idx + 1}</strong></td>
+                                        <td>
+                                            <strong>${escHtml(s.symbol)}</strong>
+                                            <small class="rs-row-name">${escHtml(s.name)} &bull; <span class="text-cyan">${escHtml(s.v40_category || s.sector || '')}</span></small>
+                                        </td>
+                                        <td>₹${Number(s.current_price || 0).toLocaleString('en-IN')}</td>
+                                        <td>₹${Number(s.highest_price || 0).toLocaleString('en-IN')}</td>
+                                        <td class="text-amber"><strong>-${s.pct_down_from_high}%</strong></td>
+                                        <td class="text-green"><strong>+${s.upside_to_high_pct}%</strong></td>
+                                        <td>${renderQtrResultMark(s)}</td>
+                                        <td>
+                                            <span class="badge ${isBullPat ? 'badge-cyan' : 'badge-neutral'}" style="font-size:0.66rem;">${escHtml(s.pattern)}</span>
+                                            <span class="v40-pat-desc">${escHtml(s.pattern_desc || '')}</span>
+                                        </td>
+                                        <td style="font-size:0.74rem; white-space:nowrap;">
+                                            <div>SL: <strong class="text-red">₹${Number(s.stop_loss || 0).toLocaleString('en-IN')}</strong></div>
+                                            <div>T1: <strong class="text-green">₹${Number(s.target1 || 0).toLocaleString('en-IN')}</strong></div>
+                                        </td>
+                                        <td style="white-space:nowrap;">
+                                            <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(s.symbol)}" title="Inspect Candlestick Chart">
+                                                <i class="fa-solid fa-chart-line"></i>
+                                            </button>
+                                            <button class="btn btn-secondary btn-xs btn-v40-intel" data-symbol="${escHtml(s.symbol)}" data-name="${escHtml(s.name)}" title="Verified News &amp; Corporate Filings">
+                                                <i class="fa-solid fa-newspaper text-cyan"></i>
+                                            </button>
+                                            <button class="btn btn-primary btn-xs btn-calc"
+                                                data-symbol="${escHtml(s.symbol)}"
+                                                data-price="${s.current_price}"
+                                                data-sl="${s.stop_loss}"
+                                                data-t1="${s.target1}"
+                                                title="Position Calculator">
+                                                <i class="fa-solid fa-calculator"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `}
+                <div id="v40-intel-slot-${hdrCls}" style="padding: 0 1rem 0.75rem;"></div>
+            </div>
+        `;
+    };
+
+    const showV40 = state.vivekV40View === 'BOTH' || state.vivekV40View === 'V40';
+    const showV40Next = state.vivekV40View === 'BOTH' || state.vivekV40View === 'V40Next';
+
+    let html = `
+        <div class="zanger-top-suite">
+            <div class="rs-rot-benchbar">
+                <div class="rs-rot-bench-items">
+                    <span><i class="fa-solid fa-crown text-gold"></i> <strong>V40:</strong> <strong class="text-gold">${v40RawCount}</strong> Stocks</span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-layer-group text-purple"></i> <strong>V40 Next:</strong> <strong style="color:#c084fc;">${v40NextRawCount}</strong> Stocks</span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-fire text-amber"></i> <strong>Highest-Ever Qtr + Price Down:</strong> <strong class="text-green">${recDownCount}</strong></span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-award text-cyan"></i> <strong>12Q High + Price Down:</strong> <strong class="text-cyan">${q12DownCount}</strong></span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-shapes text-green"></i> <strong>Active Chart Setups:</strong> <strong>${bullishPatCount}</strong></span>
+                </div>
+                <div style="font-size:0.74rem; color:var(--text-muted);">
+                    Alcohol-policy excluded: ${escHtml(skippedAlc)}
+                </div>
+            </div>
+
+            <div class="vivek-filter-bar">
+                <div class="vivek-pill-group">
+                    <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted); margin-right:0.2rem;"><i class="fa-solid fa-filter"></i> Filter:</span>
+                    <button class="pill ${state.vivekV40Filter === 'ALL' ? 'active' : ''}" data-vv40f="ALL">All V40 &amp; V40 Next (${allV40.length})</button>
+                    <button class="pill pill-12q ${state.vivekV40Filter === 'RECORD_DOWN' ? 'active' : ''}" data-vv40f="RECORD_DOWN">
+                        <i class="fa-solid fa-fire"></i> Highest-Ever Qtr + Price Down (${recDownCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === '12Q_DOWN' ? 'active' : ''}" data-vv40f="12Q_DOWN">
+                        12Q Highest + Price Down (${q12DownCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === 'BULLISH_PATTERNS' ? 'active' : ''}" data-vv40f="BULLISH_PATTERNS">
+                        Active Chart Patterns Only (${bullishPatCount})
+                    </button>
+                </div>
+
+                <div class="vivek-pill-group">
+                    <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted); margin-right:0.2rem;"><i class="fa-solid fa-columns"></i> Section:</span>
+                    <button class="pill ${state.vivekV40View === 'BOTH' ? 'active' : ''}" data-vv40v="BOTH">Both Sections</button>
+                    <button class="pill ${state.vivekV40View === 'V40' ? 'active' : ''}" data-vv40v="V40">V40 Only (${v40List.length})</button>
+                    <button class="pill ${state.vivekV40View === 'V40Next' ? 'active' : ''}" data-vv40v="V40Next">V40 Next Only (${v40NextList.length})</button>
+                </div>
+            </div>
+
+            <div class="zanger-pattern-pills">
+                <button class="pill ${state.vivekV40Pat === 'ALL' ? 'active' : ''}" data-vv40p="ALL">All Patterns (${filtered.length})</button>
+                <button class="pill ${state.vivekV40Pat === 'Cup' ? 'active' : ''}" data-vv40p="Cup">Cup &amp; Handle</button>
+                <button class="pill ${state.vivekV40Pat === 'Triangle' ? 'active' : ''}" data-vv40p="Triangle">Ascending Triangle</button>
+                <button class="pill ${state.vivekV40Pat === 'Double Bottom' ? 'active' : ''}" data-vv40p="Double Bottom">Double Bottom</button>
+                <button class="pill ${state.vivekV40Pat === 'Flat Base' ? 'active' : ''}" data-vv40p="Flat Base">Flat Base</button>
+                <button class="pill ${state.vivekV40Pat === 'Accumulation' ? 'active' : ''}" data-vv40p="Accumulation">Accumulation Box</button>
+                <button class="pill ${state.vivekV40Pat === 'Recovery' ? 'active' : ''}" data-vv40p="Recovery">Stage-2 Recovery</button>
+                <button class="pill ${state.vivekV40Pat === 'Reclaim' ? 'active' : ''}" data-vv40p="Reclaim">20 EMA Reclaim</button>
+                <button class="pill ${state.vivekV40Pat === 'Bottoming Base' ? 'active' : ''}" data-vv40p="Bottoming Base">Stage-1 Bottoming Base</button>
+            </div>
+        </div>
+
+        <div class="vivek-dual-sections">
+            ${showV40 ? renderV40Table(
+                'Section 1: V40 Portfolio Universe (Core Blue-Chips)',
+                '40 V40 compounders (with LT, SBIN, VOLTAS, MARUTI replacements) sorted by % Down from Top',
+                'v40-card',
+                'v40',
+                'fa-solid fa-crown text-gold',
+                v40List
+            ) : ''}
+            ${showV40Next ? renderV40Table(
+                'Section 2: V40 Next Portfolio Universe (Emerging Leaders)',
+                `37 non-alcohol V40 Next growth leaders (skipped alcohol stocks: ${skippedAlc}) sorted by % Down from Top`,
+                'v40next-card',
+                'v40next',
+                'fa-solid fa-layer-group text-cyan',
+                v40NextList
+            ) : ''}
+        </div>
+    `;
+
+    el.signalsContainer.innerHTML = html;
+
+    el.signalsContainer.querySelectorAll('[data-vv40f]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.vivekV40Filter = btn.dataset.vv40f || 'ALL';
+            renderVivekSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('[data-vv40v]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.vivekV40View = btn.dataset.vv40v || 'BOTH';
+            renderVivekSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('[data-vv40p]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.vivekV40Pat = btn.dataset.vv40p || 'ALL';
+            renderVivekSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-v40-intel').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const sym = btn.dataset.symbol;
+            const nm = btn.dataset.name || '';
+            const card = btn.closest('.vivek-section-card');
+            const slot = card ? card.querySelector('[id^="v40-intel-slot-"]') : null;
+            if (!slot) return;
+            btn.disabled = true;
+            try {
+                const resp = await fetch(`/api/stock/${encodeURIComponent(sym)}/intelligence?name=${encodeURIComponent(nm)}`);
+                const intel = await resp.json();
+                slot.innerHTML = renderStockIntelligencePanel(intel, sym) || '<div class="intel-empty">No recent filings/news available.</div>';
+                slot.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch (e) {
+                slot.innerHTML = '<div class="intel-empty">Unable to load verified news right now.</div>';
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-rs-chart').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = btn.dataset.symbol;
+            const match = allV40.find(x => x.symbol === sym) || sym;
+            openChartModal(match);
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-calc').forEach(btn => {
+        btn.addEventListener('click', () => {
+            openCalcModal(btn.dataset.symbol, btn.dataset.price, btn.dataset.sl, btn.dataset.t1);
+        });
+    });
+}
+
 // Render Vivek Singhal Value Investing Section (PSU vs Non-PSU, % Down from Top, Highest Qtr Profit in Last 12Q)
 function renderVivekSection() {
     let allSignals = [...(state.signals || [])];
@@ -1799,6 +2093,10 @@ function renderVivekSection() {
         }
         return arr;
     };
+
+    if (state.activeTab === 'vivek_v40') {
+        return renderVivekV40Section(sortVivekList);
+    }
 
     // Sub-tab base slice
     let tabList = allSignals;
@@ -2204,6 +2502,295 @@ function renderVivekSection() {
         btn.addEventListener('click', () => {
             const sym = btn.dataset.symbol;
             const match = state.signals.find(x => x.symbol === sym) || sym;
+            openChartModal(match);
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-calc').forEach(btn => {
+        btn.addEventListener('click', () => {
+            openCalcModal(btn.dataset.symbol, btn.dataset.price, btn.dataset.sl, btn.dataset.t1);
+        });
+    });
+}
+
+// Render Vivek Singhal V40 & V40 Next Separate Sections
+function renderVivekV40Section(sortFn) {
+    const vData = state.vivekData || {};
+    const vSum = vData.summary || {};
+    let allV40 = [...(vData.v40_signals || [])];
+
+    const v40RawCount = allV40.filter(s => s.v40_group === 'V40').length;
+    const v40NextRawCount = allV40.filter(s => s.v40_group === 'V40Next').length;
+    const recDownCount = allV40.filter(s => s.is_record_profit_price_down).length;
+    const q12DownCount = allV40.filter(s => s.is_12q_profit_price_down).length;
+    const bullishPatCount = allV40.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily')).length;
+    const skippedAlc = (vSum.v40_alcohol_skipped || ['UNITDSPR', 'RADICO', 'UBL']).join(', ');
+
+    let filtered = allV40;
+    if (state.vivekV40Filter === 'RECORD_DOWN') {
+        filtered = filtered.filter(s => s.is_record_profit_price_down);
+    } else if (state.vivekV40Filter === '12Q_DOWN') {
+        filtered = filtered.filter(s => s.is_12q_profit_price_down);
+    } else if (state.vivekV40Filter === 'BULLISH_PATTERNS') {
+        filtered = filtered.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily'));
+    }
+
+    if (state.vivekV40Pat && state.vivekV40Pat !== 'ALL') {
+        filtered = filtered.filter(s => (s.pattern || '').toLowerCase().includes(state.vivekV40Pat.toLowerCase()));
+    }
+
+    if (state.searchQuery) {
+        filtered = filtered.filter(s =>
+            (s.symbol || '').toLowerCase().includes(state.searchQuery) ||
+            (s.name || '').toLowerCase().includes(state.searchQuery) ||
+            (s.v40_category || '').toLowerCase().includes(state.searchQuery) ||
+            (s.sector || '').toLowerCase().includes(state.searchQuery) ||
+            (s.pattern || '').toLowerCase().includes(state.searchQuery)
+        );
+    }
+
+    filtered = sortFn(filtered);
+    const v40List = filtered.filter(s => s.v40_group === 'V40');
+    const v40NextList = filtered.filter(s => s.v40_group === 'V40Next');
+
+    const renderQtrResultMark = (s) => {
+        const fund = s.fundamentals || {};
+        const yoy = fund.np_growth_pct;
+        const yoyHtml = (yoy !== undefined && yoy !== null)
+            ? `<span class="${yoy >= 0 ? 'text-green' : 'text-red'}" style="font-weight:700;">${yoy >= 0 ? '+' : ''}${yoy}% YoY</span>`
+            : '';
+        return `
+            <div style="display:flex; flex-direction:column; gap:0.2rem;">
+                <div><strong>₹${Number(s.np_qtr || 0).toLocaleString('en-IN')} Cr</strong> ${yoyHtml}</div>
+                ${s.is_record_profit_price_down
+                    ? `<span class="v40-rec-down-badge" title="${escHtml(s.qtr_summary || '')}"><i class="fa-solid fa-fire"></i> HIGHEST-EVER QTR + DOWN (-${s.pct_down_from_high}%)</span>`
+                    : (s.is_highest_ever_qtr
+                        ? `<span class="badge badge-gold" style="font-size:0.65rem;">HIGHEST-EVER QTR</span>`
+                        : (s.is_12q_profit_price_down
+                            ? `<span class="vivek-mark-12q" title="${escHtml(s.qtr_summary || '')}"><i class="fa-solid fa-crown"></i> 12Q HIGHEST + DOWN (+${s.qtr_12_beat_pct}%)</span>`
+                            : (s.is_highest_12q
+                                ? `<span class="vivek-mark-12q"><i class="fa-solid fa-crown"></i> 12Q HIGHEST</span>`
+                                : `<small style="color:var(--text-muted); font-size:0.68rem;">${escHtml(s.qtr_summary || '--')}</small>`)))}
+            </div>
+        `;
+    };
+
+    const renderV40Table = (title, subtitle, toneCls, hdrCls, iconCls, rows) => {
+        const recCnt = rows.filter(x => x.is_record_profit_price_down).length;
+        const q12Cnt = rows.filter(x => x.is_highest_12q).length;
+        return `
+            <div class="vivek-section-card ${toneCls}">
+                <div class="vivek-section-header ${hdrCls}">
+                    <div class="vivek-section-title-wrap">
+                        <i class="${iconCls}" style="font-size:1.15rem;"></i>
+                        <div>
+                            <h3 class="vivek-section-title">${escHtml(title)} (${rows.length})</h3>
+                            <div style="font-size:0.75rem; color:var(--text-secondary);">${escHtml(subtitle)}</div>
+                        </div>
+                    </div>
+                    <div class="vivek-section-stats">
+                        <span class="v40-rec-down-badge"><i class="fa-solid fa-fire"></i> ${recCnt} Record Qtr + Down</span>
+                        <span class="vivek-mark-12q"><i class="fa-solid fa-crown"></i> ${q12Cnt} 12Q Peak</span>
+                    </div>
+                </div>
+                ${rows.length === 0 ? `
+                    <div style="padding:1.4rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">
+                        No companies in this group match your current filters.
+                    </div>
+                ` : `
+                    <div class="rs-ind-table-wrap">
+                        <table class="rs-ind-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Stock &amp; Sheet Group</th>
+                                    <th>CMP (₹)</th>
+                                    <th>Top (₹)</th>
+                                    <th>% Down from Top</th>
+                                    <th>Upside</th>
+                                    <th>Quarterly Result &amp; Record Status</th>
+                                    <th>Chart Pattern Getting Created</th>
+                                    <th>SL / Target 1</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rows.map((s, idx) => {
+                                    const isBullPat = !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily');
+                                    return `
+                                    <tr class="${s.is_record_profit_price_down ? 'vivek-row-12q' : ''}">
+                                        <td><strong>${idx + 1}</strong></td>
+                                        <td>
+                                            <strong>${escHtml(s.symbol)}</strong>
+                                            <small class="rs-row-name">${escHtml(s.name)} &bull; <span class="text-cyan">${escHtml(s.v40_category || s.sector || '')}</span></small>
+                                        </td>
+                                        <td>₹${Number(s.current_price || 0).toLocaleString('en-IN')}</td>
+                                        <td>₹${Number(s.highest_price || 0).toLocaleString('en-IN')}</td>
+                                        <td class="text-amber"><strong>-${s.pct_down_from_high}%</strong></td>
+                                        <td class="text-green"><strong>+${s.upside_to_high_pct}%</strong></td>
+                                        <td>${renderQtrResultMark(s)}</td>
+                                        <td>
+                                            <span class="badge ${isBullPat ? 'badge-cyan' : 'badge-neutral'}" style="font-size:0.66rem;">${escHtml(s.pattern)}</span>
+                                            <span class="v40-pat-desc">${escHtml(s.pattern_desc || '')}</span>
+                                        </td>
+                                        <td style="font-size:0.74rem; white-space:nowrap;">
+                                            <div>SL: <strong class="text-red">₹${Number(s.stop_loss || 0).toLocaleString('en-IN')}</strong></div>
+                                            <div>T1: <strong class="text-green">₹${Number(s.target1 || 0).toLocaleString('en-IN')}</strong></div>
+                                        </td>
+                                        <td style="white-space:nowrap;">
+                                            <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(s.symbol)}" title="Inspect Candlestick Chart">
+                                                <i class="fa-solid fa-chart-line"></i>
+                                            </button>
+                                            <button class="btn btn-secondary btn-xs btn-v40-intel" data-symbol="${escHtml(s.symbol)}" data-name="${escHtml(s.name)}" title="Verified News &amp; Corporate Filings">
+                                                <i class="fa-solid fa-newspaper text-cyan"></i>
+                                            </button>
+                                            <button class="btn btn-primary btn-xs btn-calc"
+                                                data-symbol="${escHtml(s.symbol)}"
+                                                data-price="${s.current_price}"
+                                                data-sl="${s.stop_loss}"
+                                                data-t1="${s.target1}"
+                                                title="Position Calculator">
+                                                <i class="fa-solid fa-calculator"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `}
+                <div id="v40-intel-slot-${hdrCls}" style="padding: 0 1rem 0.75rem;"></div>
+            </div>
+        `;
+    };
+
+    const showV40 = state.vivekV40View === 'BOTH' || state.vivekV40View === 'V40';
+    const showV40Next = state.vivekV40View === 'BOTH' || state.vivekV40View === 'V40Next';
+
+    let html = `
+        <div class="zanger-top-suite">
+            <div class="rs-rot-benchbar">
+                <div class="rs-rot-bench-items">
+                    <span><i class="fa-solid fa-crown text-gold"></i> <strong>V40:</strong> <strong class="text-gold">${v40RawCount}</strong> Stocks</span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-layer-group text-purple"></i> <strong>V40 Next:</strong> <strong style="color:#c084fc;">${v40NextRawCount}</strong> Stocks</span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-fire text-amber"></i> <strong>Highest-Ever Qtr + Price Down:</strong> <strong class="text-green">${recDownCount}</strong></span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-award text-cyan"></i> <strong>12Q High + Price Down:</strong> <strong class="text-cyan">${q12DownCount}</strong></span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-shapes text-green"></i> <strong>Active Chart Setups:</strong> <strong>${bullishPatCount}</strong></span>
+                </div>
+                <div style="font-size:0.74rem; color:var(--text-muted);">
+                    Alcohol-policy excluded: ${escHtml(skippedAlc)}
+                </div>
+            </div>
+
+            <div class="vivek-filter-bar">
+                <div class="vivek-pill-group">
+                    <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted); margin-right:0.2rem;"><i class="fa-solid fa-filter"></i> Filter:</span>
+                    <button class="pill ${state.vivekV40Filter === 'ALL' ? 'active' : ''}" data-vv40f="ALL">All V40 &amp; V40 Next (${allV40.length})</button>
+                    <button class="pill pill-12q ${state.vivekV40Filter === 'RECORD_DOWN' ? 'active' : ''}" data-vv40f="RECORD_DOWN">
+                        <i class="fa-solid fa-fire"></i> Highest-Ever Qtr + Price Down (${recDownCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === '12Q_DOWN' ? 'active' : ''}" data-vv40f="12Q_DOWN">
+                        12Q Highest + Price Down (${q12DownCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === 'BULLISH_PATTERNS' ? 'active' : ''}" data-vv40f="BULLISH_PATTERNS">
+                        Active Chart Patterns Only (${bullishPatCount})
+                    </button>
+                </div>
+
+                <div class="vivek-pill-group">
+                    <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted); margin-right:0.2rem;"><i class="fa-solid fa-columns"></i> Section:</span>
+                    <button class="pill ${state.vivekV40View === 'BOTH' ? 'active' : ''}" data-vv40v="BOTH">Both Sections</button>
+                    <button class="pill ${state.vivekV40View === 'V40' ? 'active' : ''}" data-vv40v="V40">V40 Only (${v40List.length})</button>
+                    <button class="pill ${state.vivekV40View === 'V40Next' ? 'active' : ''}" data-vv40v="V40Next">V40 Next Only (${v40NextList.length})</button>
+                </div>
+            </div>
+
+            <div class="zanger-pattern-pills">
+                <button class="pill ${state.vivekV40Pat === 'ALL' ? 'active' : ''}" data-vv40p="ALL">All Patterns (${filtered.length})</button>
+                <button class="pill ${state.vivekV40Pat === 'Cup' ? 'active' : ''}" data-vv40p="Cup">Cup &amp; Handle</button>
+                <button class="pill ${state.vivekV40Pat === 'Triangle' ? 'active' : ''}" data-vv40p="Triangle">Ascending Triangle</button>
+                <button class="pill ${state.vivekV40Pat === 'Double Bottom' ? 'active' : ''}" data-vv40p="Double Bottom">Double Bottom</button>
+                <button class="pill ${state.vivekV40Pat === 'Flat Base' ? 'active' : ''}" data-vv40p="Flat Base">Flat Base</button>
+                <button class="pill ${state.vivekV40Pat === 'Accumulation' ? 'active' : ''}" data-vv40p="Accumulation">Accumulation Box</button>
+                <button class="pill ${state.vivekV40Pat === 'Recovery' ? 'active' : ''}" data-vv40p="Recovery">Stage-2 Recovery</button>
+                <button class="pill ${state.vivekV40Pat === 'Reclaim' ? 'active' : ''}" data-vv40p="Reclaim">20 EMA Reclaim</button>
+                <button class="pill ${state.vivekV40Pat === 'Bottoming Base' ? 'active' : ''}" data-vv40p="Bottoming Base">Stage-1 Bottoming Base</button>
+            </div>
+        </div>
+
+        <div class="vivek-dual-sections">
+            ${showV40 ? renderV40Table(
+                'Section 1: V40 Portfolio Universe (Core Blue-Chips)',
+                '40 V40 compounders (with LT, SBIN, VOLTAS, MARUTI replacements) sorted by % Down from Top',
+                'v40-card',
+                'v40',
+                'fa-solid fa-crown text-gold',
+                v40List
+            ) : ''}
+            ${showV40Next ? renderV40Table(
+                'Section 2: V40 Next Portfolio Universe (Emerging Leaders)',
+                `37 non-alcohol V40 Next growth leaders (skipped alcohol stocks: ${skippedAlc}) sorted by % Down from Top`,
+                'v40next-card',
+                'v40next',
+                'fa-solid fa-layer-group text-cyan',
+                v40NextList
+            ) : ''}
+        </div>
+    `;
+
+    el.signalsContainer.innerHTML = html;
+
+    el.signalsContainer.querySelectorAll('[data-vv40f]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.vivekV40Filter = btn.dataset.vv40f || 'ALL';
+            renderVivekSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('[data-vv40v]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.vivekV40View = btn.dataset.vv40v || 'BOTH';
+            renderVivekSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('[data-vv40p]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.vivekV40Pat = btn.dataset.vv40p || 'ALL';
+            renderVivekSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-v40-intel').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const sym = btn.dataset.symbol;
+            const nm = btn.dataset.name || '';
+            const card = btn.closest('.vivek-section-card');
+            const slot = card ? card.querySelector('[id^="v40-intel-slot-"]') : null;
+            if (!slot) return;
+            btn.disabled = true;
+            try {
+                const resp = await fetch(`/api/stock/${encodeURIComponent(sym)}/intelligence?name=${encodeURIComponent(nm)}`);
+                const intel = await resp.json();
+                slot.innerHTML = renderStockIntelligencePanel(intel, sym) || '<div class="intel-empty">No recent filings/news available.</div>';
+                slot.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch (e) {
+                slot.innerHTML = '<div class="intel-empty">Unable to load verified news right now.</div>';
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-rs-chart').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = btn.dataset.symbol;
+            const match = allV40.find(x => x.symbol === sym) || sym;
             openChartModal(match);
         });
     });
