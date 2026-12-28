@@ -53,6 +53,11 @@ try:
 except ImportError:
     run_zanger_screener = None
 
+try:
+    from screener_vivek import run_vivek_screener
+except ImportError:
+    run_vivek_screener = None
+
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -142,6 +147,11 @@ SCAN_CACHE = {
         "data": load_disk_cache("zanger"),
         "last_scanned": None,
         "is_scanning": False
+    },
+    "vivek": {
+        "data": load_disk_cache("vivek"),
+        "last_scanned": None,
+        "is_scanning": False
     }
 }
 
@@ -165,6 +175,8 @@ def background_cache_worker(mode: str):
             data = run_rsi_screener(force_refresh=True)
         elif mode == "zanger" and run_zanger_screener:
             data = run_zanger_screener(force_refresh=True)
+        elif mode == "vivek" and run_vivek_screener:
+            data = run_vivek_screener(force_refresh=True)
         else:
             data = run_full_scan(mode=mode)
         clean_data = sanitize_payload(data)
@@ -265,7 +277,7 @@ def api_scan():
     - If user requests force refresh, triggers background scan and immediately returns cached data with is_updating=True.
     """
     mode = request.args.get("mode", "daily").lower()
-    if mode not in ["daily", "intraday", "momentum", "rsi", "zanger"]:
+    if mode not in ["daily", "intraday", "momentum", "rsi", "zanger", "vivek"]:
         return jsonify({"status": "ignored", "message": f"Invalid scan mode '{mode}'", "signals": []}), 400
         
     force_refresh = request.args.get("refresh", "false").lower() == "true"
@@ -350,6 +362,8 @@ def api_scan():
         results = run_rsi_screener(force_refresh=force_refresh)
     elif mode == "zanger" and run_zanger_screener:
         results = run_zanger_screener(force_refresh=force_refresh)
+    elif mode == "vivek" and run_vivek_screener:
+        results = run_vivek_screener(force_refresh=force_refresh)
     else:
         results = run_full_scan(mode=mode, days_lookback=days, bars_lookback=bars, buy_only=buy_only)
     clean_results = sanitize_payload(results)
@@ -531,7 +545,7 @@ def api_calculate_position():
 def api_export_csv():
     """Exports current scan results to CSV."""
     mode = request.args.get("mode", "daily").lower()
-    if mode not in ["daily", "intraday", "momentum", "rsi", "zanger"]:
+    if mode not in ["daily", "intraday", "momentum", "rsi", "zanger", "vivek"]:
         mode = "daily"
         
     global SCAN_CACHE
@@ -542,6 +556,8 @@ def api_export_csv():
             SCAN_CACHE[mode]["data"] = run_rsi_screener(force_refresh=False)
         elif mode == "zanger" and run_zanger_screener:
             SCAN_CACHE[mode]["data"] = run_zanger_screener(force_refresh=False)
+        elif mode == "vivek" and run_vivek_screener:
+            SCAN_CACHE[mode]["data"] = run_vivek_screener(force_refresh=False)
         else:
             SCAN_CACHE[mode]["data"] = run_full_scan(mode=mode)
         
@@ -891,12 +907,12 @@ if __name__ == "__main__":
     else:
         print(f"Server starting on http://localhost:{port} ...")
     
-    # Pre-warm Daily, Intraday, Momentum, RSI, and Dan Zanger scans sequentially in background to avoid Yahoo 429 rate-limits
+    # Pre-warm Daily, Intraday, Momentum, RSI, Zanger, and Vivek scans sequentially in background
     def startup_prewarm_sequence():
-        for m in ["daily", "intraday", "momentum", "rsi", "zanger"]:
+        for m in ["daily", "intraday", "momentum", "rsi", "zanger", "vivek"]:
             background_cache_worker(m)
 
-    print("[STARTUP] Launching staggered background pre-warm (daily -> intraday -> momentum -> rsi -> zanger)...", flush=True)
+    print("[STARTUP] Launching staggered background pre-warm (daily -> intraday -> momentum -> rsi -> zanger -> vivek)...", flush=True)
     threading.Thread(target=startup_prewarm_sequence, daemon=True).start()
     
     print(f"\nServer ready! Open in browser: http://localhost:{port}")

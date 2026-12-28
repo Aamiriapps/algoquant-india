@@ -18,7 +18,7 @@
         rel="stylesheet">
     <!-- FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4.8">
+    <link rel="stylesheet" href="style.css?v=4.9">
 </head>
 
 <body>
@@ -101,6 +101,14 @@
                     <div>
                         <div class="nav-btn-title">Dan Zanger Lab</div>
                         <div class="nav-btn-desc">Breakouts &bull; Tight Risk</div>
+                    </div>
+                </button>
+
+                <button class="nav-section-btn" data-mode="vivek" id="btn-mode-vivek">
+                    <i class="fa-solid fa-gem text-cyan"></i>
+                    <div>
+                        <div class="nav-btn-title">Vivek Singhal</div>
+                        <div class="nav-btn-desc">Value &bull; Record Profit</div>
                     </div>
                 </button>
 
@@ -231,6 +239,16 @@
                         <i class="fa-solid fa-book-open" style="color: var(--accent-gold);"></i> <span>Zanger Rules &amp;
                             News</span>
                     </button>
+                    <button class="strategy-tab hidden" data-tab="vivek_all" id="tab-vivek-all-btn">
+                        <i class="fa-solid fa-arrow-trend-down text-amber"></i> <span>All Screener Stocks (%
+                            Down)</span>
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="vivek_highest_q" id="tab-vivek-highest-btn">
+                        <i class="fa-solid fa-award text-green"></i> <span>Highest-Ever Qtr Profits</span>
+                    </button>
+                    <button class="strategy-tab hidden" data-tab="vivek_best" id="tab-vivek-best-btn">
+                        <i class="fa-solid fa-gem text-cyan"></i> <span>Best High-Return Picks</span>
+                    </button>
                 </div>
 
                 <div class="filters-row">
@@ -264,6 +282,10 @@
                             <option value="week_chg_desc">Weekly Move (1W %): High to Low</option>
                             <option value="zanger_score_desc">Zanger Score: Best Setups First</option>
                             <option value="pivot_near">Closest to Pivot Breakout</option>
+                            <option value="pct_down_desc">% Down from Peak: Deepest First</option>
+                            <option value="vivek_score_desc">Vivek High-Return Score: Best First</option>
+                            <option value="upside_desc">Upside to Peak %: Highest First</option>
+                            <option value="qtr_beat_desc">Qtr Profit Beat %: Highest First</option>
                             <option value="rs_comp_desc">RS Composite Score: High to Low</option>
                             <option value="rs_comp_asc">RS Composite Score: Low to High</option>
                             <option value="roc60_desc">3M Relative Strength: High to Low</option>
@@ -1277,7 +1299,7 @@
         </div>
     </footer>
 
-    <script src="app.js?v=5.0"></script>
+    <script src="app.js?v=5.1"></script>
 </body>
 
 </html>

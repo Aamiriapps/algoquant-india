@@ -18,8 +18,10 @@ const state = {
     zangerPatternFilter: 'ALL',
     zangerCapital: 100000,
     zangerRiskPct: 1.0,
+    vivekData: null,
+    vivekPatternFilter: 'ALL',
     summary: {},
-    activeTab: 'core',       // 'core' | 'enhanced' | 'industries' | 'sector_rotation' | 'zanger_ready' | 'zanger_breakout' | 'zanger_all' | 'zanger_playbook'
+    activeTab: 'core',       // 'core' | 'enhanced' | 'industries' | 'sector_rotation' | 'zanger_*' | 'vivek_*'
     activeFilter: 'actionable', // Default: Only show genuine actionable stocks that qualify the entry filter
     sortBy: 'rsi_desc',
     searchQuery: '',
@@ -47,6 +49,7 @@ const el = {
     btnModeMomentum: document.getElementById('btn-mode-momentum'),
     btnModeRsi: document.getElementById('btn-mode-rsi'),
     btnModeZanger: document.getElementById('btn-mode-zanger'),
+    btnModeVivek: document.getElementById('btn-mode-vivek'),
     btnModeIntraday: document.getElementById('btn-mode-intraday'),
     btnModePortfolio: document.getElementById('btn-mode-portfolio'),
     screenerView: document.getElementById('screener-view'),
@@ -183,6 +186,13 @@ function initEventListeners() {
         });
     }
 
+    if (el.btnModeVivek) {
+        el.btnModeVivek.addEventListener('click', () => {
+            if (state.mode === 'vivek') return;
+            setMode('vivek');
+        });
+    }
+
     el.btnModeIntraday.addEventListener('click', () => {
         if (state.mode === 'intraday') return;
         setMode('intraday');
@@ -210,7 +220,7 @@ function initEventListeners() {
     const btnRefreshUniv = document.getElementById('btn-refresh-universe');
     if (btnRefreshUniv) {
         btnRefreshUniv.addEventListener('click', async () => {
-            if (state.mode === 'momentum' || state.mode === 'rsi' || state.mode === 'zanger') {
+            if (state.mode === 'momentum' || state.mode === 'rsi' || state.mode === 'zanger' || state.mode === 'vivek') {
                 fetchScanData(true);
                 return;
             }
@@ -349,6 +359,7 @@ function setMode(newMode) {
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
         if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
+        if (el.btnModeVivek) el.btnModeVivek.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
         el.btnModePortfolio.classList.add('active');
 
@@ -374,13 +385,33 @@ function setMode(newMode) {
     const tabZangerBreakoutBtn = document.getElementById('tab-zanger-breakout-btn');
     const tabZangerAllBtn = document.getElementById('tab-zanger-all-btn');
     const tabZangerPlaybookBtn = document.getElementById('tab-zanger-playbook-btn');
+    const tabVivekAllBtn = document.getElementById('tab-vivek-all-btn');
+    const tabVivekHighestBtn = document.getElementById('tab-vivek-highest-btn');
+    const tabVivekBestBtn = document.getElementById('tab-vivek-best-btn');
     const filterPillsWrap = document.getElementById('filter-pills-container');
 
-    if (newMode === 'zanger') {
+    const hideAllExtraTabs = () => {
+        [tabIndustriesBtn, tabSectorRotationBtn, tabZangerReadyBtn, tabZangerBreakoutBtn, tabZangerAllBtn, tabZangerPlaybookBtn, tabVivekAllBtn, tabVivekHighestBtn, tabVivekBestBtn].forEach(b => {
+            if (b) b.classList.add('hidden');
+        });
+    };
+
+    if (newMode === 'vivek') {
+        hideAllExtraTabs();
         if (tabCoreBtn) tabCoreBtn.classList.add('hidden');
         if (tabEnhancedBtn) tabEnhancedBtn.classList.add('hidden');
-        if (tabIndustriesBtn) tabIndustriesBtn.classList.add('hidden');
-        if (tabSectorRotationBtn) tabSectorRotationBtn.classList.add('hidden');
+        if (tabVivekAllBtn) tabVivekAllBtn.classList.remove('hidden');
+        if (tabVivekHighestBtn) tabVivekHighestBtn.classList.remove('hidden');
+        if (tabVivekBestBtn) tabVivekBestBtn.classList.remove('hidden');
+        if (filterPillsWrap) filterPillsWrap.classList.add('hidden');
+        if (!String(state.activeTab || '').startsWith('vivek_')) {
+            state.activeTab = 'vivek_all';
+        }
+        el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === state.activeTab));
+    } else if (newMode === 'zanger') {
+        hideAllExtraTabs();
+        if (tabCoreBtn) tabCoreBtn.classList.add('hidden');
+        if (tabEnhancedBtn) tabEnhancedBtn.classList.add('hidden');
         if (tabZangerReadyBtn) tabZangerReadyBtn.classList.remove('hidden');
         if (tabZangerBreakoutBtn) tabZangerBreakoutBtn.classList.remove('hidden');
         if (tabZangerAllBtn) tabZangerAllBtn.classList.remove('hidden');
@@ -391,30 +422,22 @@ function setMode(newMode) {
         }
         el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === state.activeTab));
     } else if (newMode === 'rsi') {
+        hideAllExtraTabs();
         if (tabCoreBtn) tabCoreBtn.classList.remove('hidden');
         if (tabEnhancedBtn) tabEnhancedBtn.classList.add('hidden');
         if (tabIndustriesBtn) tabIndustriesBtn.classList.remove('hidden');
         if (tabSectorRotationBtn) tabSectorRotationBtn.classList.remove('hidden');
-        if (tabZangerReadyBtn) tabZangerReadyBtn.classList.add('hidden');
-        if (tabZangerBreakoutBtn) tabZangerBreakoutBtn.classList.add('hidden');
-        if (tabZangerAllBtn) tabZangerAllBtn.classList.add('hidden');
-        if (tabZangerPlaybookBtn) tabZangerPlaybookBtn.classList.add('hidden');
         if (filterPillsWrap) filterPillsWrap.classList.remove('hidden');
-        if (String(state.activeTab || '').startsWith('zanger_') || state.activeTab === 'enhanced') {
+        if (String(state.activeTab || '').startsWith('zanger_') || String(state.activeTab || '').startsWith('vivek_') || state.activeTab === 'enhanced') {
             state.activeTab = 'core';
             el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
         }
     } else {
+        hideAllExtraTabs();
         if (tabCoreBtn) tabCoreBtn.classList.remove('hidden');
         if (tabEnhancedBtn) tabEnhancedBtn.classList.remove('hidden');
-        if (tabIndustriesBtn) tabIndustriesBtn.classList.add('hidden');
-        if (tabSectorRotationBtn) tabSectorRotationBtn.classList.add('hidden');
-        if (tabZangerReadyBtn) tabZangerReadyBtn.classList.add('hidden');
-        if (tabZangerBreakoutBtn) tabZangerBreakoutBtn.classList.add('hidden');
-        if (tabZangerAllBtn) tabZangerAllBtn.classList.add('hidden');
-        if (tabZangerPlaybookBtn) tabZangerPlaybookBtn.classList.add('hidden');
         if (filterPillsWrap) filterPillsWrap.classList.remove('hidden');
-        if (state.activeTab === 'industries' || state.activeTab === 'sector_rotation' || String(state.activeTab || '').startsWith('zanger_')) {
+        if (state.activeTab === 'industries' || state.activeTab === 'sector_rotation' || String(state.activeTab || '').startsWith('zanger_') || String(state.activeTab || '').startsWith('vivek_')) {
             state.activeTab = 'core';
             el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
         }
@@ -428,6 +451,7 @@ function setMode(newMode) {
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
         if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
+        if (el.btnModeVivek) el.btnModeVivek.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
 
         el.headerStrategySubtitle.textContent = 'Daily 50 EMA + Supertrend (10, 3) Swing Screener';
@@ -445,6 +469,7 @@ function setMode(newMode) {
         if (el.btnModeMomentum) el.btnModeMomentum.classList.add('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
         if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
+        if (el.btnModeVivek) el.btnModeVivek.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
 
         el.headerStrategySubtitle.textContent = 'Screener.in Momentum & Growth Strategy (All Qualified Stocks)';
@@ -468,6 +493,7 @@ function setMode(newMode) {
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.add('active');
         if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
+        if (el.btnModeVivek) el.btnModeVivek.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
 
         el.headerStrategySubtitle.textContent = 'Relative Strength (> 80) & Fundamental Growth Screener (Avg Vol ≥ 100K/day)';
@@ -491,6 +517,7 @@ function setMode(newMode) {
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
         if (el.btnModeZanger) el.btnModeZanger.classList.add('active');
+        if (el.btnModeVivek) el.btnModeVivek.classList.remove('active');
         el.btnModeIntraday.classList.remove('active');
 
         el.headerStrategySubtitle.textContent = 'Dan Zanger ChartPattern.com System — Ready-to-Move Breakouts & Beginner-Safe Risk';
@@ -508,6 +535,29 @@ function setMode(newMode) {
         }
         const univText = document.getElementById('btn-universe-text');
         if (univText) univText.textContent = 'Refresh Zanger Scan';
+    } else if (newMode === 'vivek') {
+        el.btnModeDaily.classList.remove('active');
+        if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
+        if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
+        if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
+        if (el.btnModeVivek) el.btnModeVivek.classList.add('active');
+        el.btnModeIntraday.classList.remove('active');
+
+        el.headerStrategySubtitle.textContent = 'Vivek Singhal Value Investing Strategy — Deep Discounts & Record Quarterly Profits';
+        el.bannerModeVal.textContent = 'Vivek Singhal Value + Record Qtr Profits + Chart Patterns';
+        if (el.bannerSetupVal) el.bannerSetupVal.textContent = 'Sorted by % Down from 5Y Peak | Highest-Ever Quarterly Net Profit Verification | Turnaround & Breakout Chart Picks';
+        el.signalsHeading.textContent = 'Vivek Singhal Value Investing Screener';
+        el.signalsDesc.innerHTML = 'Live companies from <a href="https://www.screener.in/screens/4183821/value-investing-style/" target="_blank" style="color: var(--accent-cyan); font-weight: 700; text-decoration: underline;"><i class="fa-solid fa-arrow-up-right-from-square"></i> Screener.in Value Investing Style (4183821)</a> sorted by <strong>% Down from Highest Price</strong>, filtered for Highest-Ever Quarterly Profits &amp; High-Return Chart Patterns.';
+        el.loadingText.textContent = 'Fetching Screener.in Value Stocks, Highest-Ever Quarterly Profits & 5Y Peak Discounts...';
+        el.kpiTriggersLabel.textContent = 'Value Stocks';
+        el.kpiTriggersSub.textContent = 'Sorted by % down from peak';
+        el.calcRiskPct.value = '1.0';
+        if (el.selectSort) {
+            state.sortBy = 'pct_down_desc';
+            el.selectSort.value = 'pct_down_desc';
+        }
+        const univText = document.getElementById('btn-universe-text');
+        if (univText) univText.textContent = 'Refresh Screener.in';
     } else {
         const univText = document.getElementById('btn-universe-text');
         if (univText) univText.textContent = 'Auto-Refresh Momentum Universe';
@@ -515,6 +565,7 @@ function setMode(newMode) {
         if (el.btnModeMomentum) el.btnModeMomentum.classList.remove('active');
         if (el.btnModeRsi) el.btnModeRsi.classList.remove('active');
         if (el.btnModeZanger) el.btnModeZanger.classList.remove('active');
+        if (el.btnModeVivek) el.btnModeVivek.classList.remove('active');
         el.btnModeIntraday.classList.add('active');
 
         el.headerStrategySubtitle.textContent = 'Intraday 200 EMA + Supertrend (10, 3) Momentum Screener';
@@ -568,6 +619,7 @@ async function fetchScanData(forceRefresh = false) {
         state.topBloomingIndustry = data.top_blooming_industry || null;
         state.sectorRotation = data.sector_rotation || null;
         state.zangerData = (reqMode === 'zanger') ? data : state.zangerData;
+        state.vivekData = (reqMode === 'vivek') ? data : state.vivekData;
         state.summary = data.summary || {};
 
         // Update KPIs
@@ -621,6 +673,10 @@ function renderSignals() {
     }
     if (state.mode === 'zanger') {
         renderZangerSection();
+        return;
+    }
+    if (state.mode === 'vivek') {
+        renderVivekSection();
         return;
     }
 
@@ -1704,6 +1760,293 @@ function renderZangerSection() {
             const sym = btn.dataset.symbol;
             const match = state.signals.find(x => x.symbol === sym);
             if (match) openZangerAddModal(match);
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-calc').forEach(btn => {
+        btn.addEventListener('click', () => {
+            openCalcModal(btn.dataset.symbol, btn.dataset.price, btn.dataset.sl, btn.dataset.t1);
+        });
+    });
+}
+
+// Render Vivek Singhal Value Investing Section (% Down, Highest-Ever Qtr Profits, Chart Picks)
+function renderVivekSection() {
+    const vData = state.vivekData || {};
+    const vSum = vData.summary || {};
+    let allSignals = [...(state.signals || [])];
+    el.emptyState.classList.add('hidden');
+
+    let tabList = allSignals;
+    let tabTitle = 'All Screener.in Value Stocks — Sorted by % Down from 5Y Highest Price';
+    if (state.activeTab === 'vivek_highest_q') {
+        tabList = allSignals.filter(s => s.is_highest_ever_qtr);
+        tabTitle = `Companies That Declared Highest-Ever Quarterly Profits (${tabList.length} Stocks)`;
+    } else if (state.activeTab === 'vivek_best') {
+        tabList = allSignals.filter(s => s.is_top_pick);
+        tabTitle = `Best High-Return Picks: Record Qtr Profit + Bullish Chart Pattern + Upside Runway (${tabList.length} Picks)`;
+    }
+
+    if (state.vivekPatternFilter && state.vivekPatternFilter !== 'ALL') {
+        tabList = tabList.filter(s => (s.pattern || '').toLowerCase().includes(state.vivekPatternFilter.toLowerCase()));
+    }
+
+    if (state.searchQuery) {
+        tabList = tabList.filter(s =>
+            (s.symbol || '').toLowerCase().includes(state.searchQuery) ||
+            (s.name || '').toLowerCase().includes(state.searchQuery) ||
+            (s.sector || '').toLowerCase().includes(state.searchQuery) ||
+            (s.pattern || '').toLowerCase().includes(state.searchQuery)
+        );
+    }
+
+    // Apply Sort (Default in Best tab is Vivek Score unless user changed sort; default in All/HighestQ is % Down from High)
+    if (state.sortBy === 'vivek_score_desc') {
+        tabList.sort((a, b) => (parseFloat(b.vivek_score) || 0) - (parseFloat(a.vivek_score) || 0));
+    } else if (state.sortBy === 'upside_desc') {
+        tabList.sort((a, b) => (parseFloat(b.upside_to_high_pct) || 0) - (parseFloat(a.upside_to_high_pct) || 0));
+    } else if (state.sortBy === 'qtr_beat_desc') {
+        tabList.sort((a, b) => (parseFloat(b.qtr_beat_pct) || -999) - (parseFloat(a.qtr_beat_pct) || -999));
+    } else if (state.sortBy === 'roce_desc') {
+        tabList.sort((a, b) => ((b.fundamentals ? b.fundamentals.roce : 0) - (a.fundamentals ? a.fundamentals.roce : 0)));
+    } else if (state.sortBy === 'rsi_desc') {
+        tabList.sort((a, b) => (parseFloat(b.rsi14) || 0) - (parseFloat(a.rsi14) || 0));
+    } else if (state.sortBy === 'day_chg_desc') {
+        tabList.sort((a, b) => (parseFloat(b.day_chg_pct) || -999) - (parseFloat(a.day_chg_pct) || -999));
+    } else if (state.activeTab === 'vivek_best' && state.sortBy === 'pct_down_desc') {
+        tabList.sort((a, b) => (parseFloat(b.vivek_score) || 0) - (parseFloat(a.vivek_score) || 0) || (parseFloat(b.upside_to_high_pct) || 0) - (parseFloat(a.upside_to_high_pct) || 0));
+    } else {
+        tabList.sort((a, b) => (parseFloat(b.pct_down_from_high) || 0) - (parseFloat(a.pct_down_from_high) || 0));
+    }
+
+    const totalCount = allSignals.length;
+    const hiCount = allSignals.filter(s => s.is_highest_ever_qtr).length;
+    const bestCount = allSignals.filter(s => s.is_top_pick).length;
+
+    let html = `
+        <div class="zanger-top-suite">
+            <div class="rs-rot-benchbar">
+                <div class="rs-rot-bench-items">
+                    <span><i class="fa-solid fa-gem text-cyan"></i> <strong>Screener 4183821 Total:</strong> <strong>${totalCount}</strong> Stocks</span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-award text-green"></i> <strong>Highest-Ever Qtr Profits:</strong> <strong class="text-green">${hiCount}</strong> Companies</span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-rocket text-gold"></i> <strong>Best High-Return Picks:</strong> <strong class="text-gold">${bestCount}</strong> Setups</span>
+                </div>
+                <div style="font-size:0.78rem; color:var(--text-secondary);">
+                    ${escHtml(tabTitle)}
+                </div>
+            </div>
+
+            <div class="zanger-pattern-pills">
+                <button class="pill ${state.vivekPatternFilter === 'ALL' ? 'active' : ''}" data-vpat="ALL">All Charts (${tabList.length})</button>
+                <button class="pill ${state.vivekPatternFilter === 'Cup' ? 'active' : ''}" data-vpat="Cup">Cup &amp; Handle</button>
+                <button class="pill ${state.vivekPatternFilter === 'Triangle' ? 'active' : ''}" data-vpat="Triangle">Ascending Triangle</button>
+                <button class="pill ${state.vivekPatternFilter === 'Double Bottom' ? 'active' : ''}" data-vpat="Double Bottom">Double Bottom</button>
+                <button class="pill ${state.vivekPatternFilter === 'Flat Base' ? 'active' : ''}" data-vpat="Flat Base">Flat Base</button>
+                <button class="pill ${state.vivekPatternFilter === 'Accumulation' ? 'active' : ''}" data-vpat="Accumulation">Accumulation Box</button>
+                <button class="pill ${state.vivekPatternFilter === 'Bull Flag' ? 'active' : ''}" data-vpat="Bull Flag">Bull Flag</button>
+                <button class="pill ${state.vivekPatternFilter === 'Recovery' ? 'active' : ''}" data-vpat="Recovery">Stage-2 Recovery</button>
+            </div>
+        </div>
+    `;
+
+    if (tabList.length === 0) {
+        html += `
+            <div class="empty-container">
+                <i class="fa-solid fa-gem empty-icon text-cyan"></i>
+                <div class="empty-title">No Matching Vivek Singhal Stocks</div>
+                <div class="empty-desc">Try clearing search/pattern filters or switching sub-tabs above.</div>
+            </div>
+        `;
+    } else if (state.activeTab === 'vivek_all') {
+        // Step 1 View: Compact scannable ranked table + quick action buttons for all ~290 Screener stocks sorted by % Down
+        html += `
+            <div class="rs-industry-card">
+                <div class="rs-ind-table-wrap">
+                    <table class="rs-ind-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Stock</th>
+                                <th>Sector</th>
+                                <th>CMP (₹)</th>
+                                <th>5Y High (₹)</th>
+                                <th>% Down</th>
+                                <th>Upside to Peak</th>
+                                <th>Qtr NP (Cr)</th>
+                                <th>Record Qtr?</th>
+                                <th>P/E</th>
+                                <th>ROCE %</th>
+                                <th>Chart Pattern</th>
+                                <th>Score</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${tabList.map((s, idx) => `
+                                <tr class="${s.is_top_pick ? 'rs-row-leader' : ''}">
+                                    <td>${idx + 1}</td>
+                                    <td>
+                                        <strong>${escHtml(s.symbol)}</strong>
+                                        <small class="rs-row-name">${escHtml(s.name)}</small>
+                                    </td>
+                                    <td><small>${escHtml(s.sector || '--')}</small></td>
+                                    <td>₹${Number(s.current_price || 0).toLocaleString('en-IN')}</td>
+                                    <td>₹${Number(s.highest_price || 0).toLocaleString('en-IN')}</td>
+                                    <td class="text-amber"><strong>-${s.pct_down_from_high}%</strong></td>
+                                    <td class="text-green"><strong>+${s.upside_to_high_pct}%</strong></td>
+                                    <td>₹${Number(s.np_qtr || 0).toLocaleString('en-IN')}</td>
+                                    <td>${s.is_highest_ever_qtr ? `<span class="badge badge-success" style="font-size:0.65rem;">HIGHEST (+${s.qtr_beat_pct}%)</span>` : '<span style="color:var(--text-muted); font-size:0.72rem;">No</span>'}</td>
+                                    <td>${s.fundamentals && s.fundamentals.pe ? s.fundamentals.pe : '--'}</td>
+                                    <td>${s.fundamentals && s.fundamentals.roce ? s.fundamentals.roce + '%' : '--'}</td>
+                                    <td><span class="badge ${s.is_top_pick ? 'badge-cyan' : 'badge-neutral'}" style="font-size:0.65rem;">${escHtml(s.pattern)}</span></td>
+                                    <td><strong class="${s.vivek_score >= 70 ? 'text-green' : ''}">${s.vivek_score}</strong></td>
+                                    <td>
+                                        <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(s.symbol)}" title="View Chart">
+                                            <i class="fa-solid fa-chart-line"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    } else {
+        // Steps 2 & 3 View: Rich Analytical Cards for Highest-Ever Qtr Profits & Best High-Return Picks
+        html += tabList.map(s => {
+            const fund = s.fundamentals || {};
+            const cardTone = s.is_top_pick ? 'zanger-card-breakout' : (s.is_highest_ever_qtr ? 'zanger-card-ready' : '');
+            return `
+                <div class="zanger-card ${cardTone}">
+                    <div class="card-header">
+                        <div class="stock-identity">
+                            <div class="stock-title-row">
+                                <span class="stock-symbol">${escHtml(s.symbol)}</span>
+                                <span class="badge ${s.verdict_badge || 'badge-cyan'}">${escHtml(s.suitability)}</span>
+                                ${s.is_highest_ever_qtr ? `<span class="badge badge-success" style="font-size:0.7rem;"><i class="fa-solid fa-award"></i> HIGHEST-EVER QTR (+${s.qtr_beat_pct}%)</span>` : ''}
+                                <span class="badge badge-purple" style="font-size:0.7rem;">Score ${s.vivek_score}/100</span>
+                            </div>
+                            <div class="stock-meta">
+                                <span>${escHtml(s.name)}</span>
+                                <span>&bull;</span>
+                                <span class="text-cyan">${escHtml(s.sector)}</span>
+                                <span>&bull;</span>
+                                <span>Pattern: <strong class="text-gold">${escHtml(s.pattern)}</strong> (${escHtml(s.signal_state)})</span>
+                                <span>&bull;</span>
+                                <span>ROCE: <strong class="text-green">${fund.roce || '--'}%</strong></span>
+                                <span>&bull;</span>
+                                <span>P/E: <strong>${fund.pe || '--'}</strong></span>
+                            </div>
+                        </div>
+                        <div class="price-display">
+                            <div class="current-price">₹${Number(s.current_price || 0).toLocaleString('en-IN')}</div>
+                            <div class="price-diff text-amber">
+                                -${s.pct_down_from_high}% below 5Y High (₹${Number(s.highest_price || 0).toLocaleString('en-IN')})
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="font-size:0.82rem; color:var(--text-secondary); line-height:1.45;">
+                        <div><i class="fa-solid fa-coins text-green"></i> <strong>Record Profit Proof:</strong> ${escHtml(s.qtr_summary)} <small style="color:var(--text-muted);">(${escHtml(s.qtr_source)})</small></div>
+                        <div style="margin-top:0.2rem;"><i class="fa-solid fa-shapes text-cyan"></i> <strong>Chart Pattern Analysis:</strong> ${escHtml(s.pattern_desc)} &bull; RSI: <strong>${s.rsi14}</strong> &bull; Supertrend: <strong class="${s.supertrend_direction.includes('Bullish') ? 'text-green' : 'text-red'}">${escHtml(s.supertrend_direction)}</strong></div>
+                    </div>
+
+                    <div class="zanger-levels-grid">
+                        <div class="zanger-level-box z-pivot">
+                            <div class="z-lbl">% Down from 5Y Peak</div>
+                            <div class="z-val text-amber">-${s.pct_down_from_high}%</div>
+                            <div class="z-sub">5Y Peak: ₹${Number(s.highest_price || 0).toLocaleString('en-IN')}</div>
+                        </div>
+                        <div class="zanger-level-box z-sl">
+                            <div class="z-lbl">Suggested Hard SL</div>
+                            <div class="z-val text-red">₹${Number(s.stop_loss || 0).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">Risk: -${s.risk_pct}% (Supertrend / Base)</div>
+                        </div>
+                        <div class="zanger-level-box z-target">
+                            <div class="z-lbl">Target 1 (+15%)</div>
+                            <div class="z-val text-green">₹${Number(s.target1 || 0).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">${escHtml(s.reward_risk_ratio)}</div>
+                        </div>
+                        <div class="zanger-level-box z-target">
+                            <div class="z-lbl">Target 2 (+30%)</div>
+                            <div class="z-val text-green">₹${Number(s.target2 || 0).toLocaleString('en-IN')}</div>
+                            <div class="z-sub">50 EMA: ₹${Number(s.ema50 || 0).toLocaleString('en-IN')}</div>
+                        </div>
+                        <div class="zanger-level-box z-target">
+                            <div class="z-lbl">5Y Peak Target</div>
+                            <div class="z-val" style="color:#c084fc;">₹${Number(s.target3 || 0).toLocaleString('en-IN')}</div>
+                            <div class="z-sub text-green">Upside: +${s.upside_to_high_pct}%</div>
+                        </div>
+                    </div>
+
+                    <div class="card-actions-row">
+                        <div class="card-extra-pills">
+                            <span>MCap: <strong>₹${Number(fund.mcap || 0).toLocaleString('en-IN')} Cr</strong></span>
+                            <span>&bull;</span>
+                            <span>Qtr Profit YoY: <strong class="${(fund.np_growth_pct || 0) >= 0 ? 'text-green' : 'text-red'}">${fund.np_growth_pct >= 0 ? '+' : ''}${fund.np_growth_pct}%</strong></span>
+                            <span>&bull;</span>
+                            <span>52W High: <strong>₹${Number(s.high_52w || 0).toLocaleString('en-IN')}</strong> (-${s.pct_down_from_52w}%)</span>
+                        </div>
+                        <div class="card-btn-group">
+                            <button class="btn btn-secondary btn-sm btn-vivek-intel" data-symbol="${escHtml(s.symbol)}" data-name="${escHtml(s.name)}">
+                                <i class="fa-solid fa-newspaper text-cyan"></i> Verified News &amp; Filings
+                            </button>
+                            <button class="btn btn-secondary btn-sm btn-rs-chart" data-symbol="${escHtml(s.symbol)}">
+                                <i class="fa-solid fa-chart-candlestick"></i> View Chart
+                            </button>
+                            <button class="btn btn-primary btn-sm btn-calc"
+                                data-symbol="${escHtml(s.symbol)}"
+                                data-price="${s.current_price}"
+                                data-sl="${s.stop_loss}"
+                                data-t1="${s.target1}">
+                                <i class="fa-solid fa-calculator"></i> Size Position
+                            </button>
+                        </div>
+                    </div>
+                    <div class="zanger-intel-slot" id="vivek-intel-${escHtml(s.symbol)}"></div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    el.signalsContainer.innerHTML = html;
+
+    el.signalsContainer.querySelectorAll('[data-vpat]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.vivekPatternFilter = btn.dataset.vpat || 'ALL';
+            renderVivekSection();
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-vivek-intel').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const sym = btn.dataset.symbol;
+            const nm = btn.dataset.name || '';
+            const slot = document.getElementById(`vivek-intel-${sym}`);
+            if (!slot) return;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading NSE &amp; News...';
+            try {
+                const resp = await fetch(`/api/stock/${encodeURIComponent(sym)}/intelligence?name=${encodeURIComponent(nm)}`);
+                const intel = await resp.json();
+                slot.innerHTML = renderStockIntelligencePanel(intel, sym) || '<div class="intel-empty">No recent verified filings or news available.</div>';
+            } catch (e) {
+                slot.innerHTML = '<div class="intel-empty">Unable to load verified news right now.</div>';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-newspaper text-cyan"></i> Verified News &amp; Filings';
+            }
+        });
+    });
+
+    el.signalsContainer.querySelectorAll('.btn-rs-chart').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sym = btn.dataset.symbol;
+            const match = state.signals.find(x => x.symbol === sym) || sym;
+            openChartModal(match);
         });
     });
 
