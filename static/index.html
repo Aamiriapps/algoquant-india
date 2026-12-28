@@ -18,7 +18,7 @@
         rel="stylesheet">
     <!-- FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4.9">
+    <link rel="stylesheet" href="style.css?v=5.0">
 </head>
 
 <body>
@@ -240,11 +240,10 @@
                             News</span>
                     </button>
                     <button class="strategy-tab hidden" data-tab="vivek_all" id="tab-vivek-all-btn">
-                        <i class="fa-solid fa-arrow-trend-down text-amber"></i> <span>All Screener Stocks (%
-                            Down)</span>
+                        <i class="fa-solid fa-layer-group text-amber"></i> <span>PSU vs Non-PSU (% Down)</span>
                     </button>
                     <button class="strategy-tab hidden" data-tab="vivek_highest_q" id="tab-vivek-highest-btn">
-                        <i class="fa-solid fa-award text-green"></i> <span>Highest-Ever Qtr Profits</span>
+                        <i class="fa-solid fa-award text-green"></i> <span>Highest Qtr in Last 12Q</span>
                     </button>
                     <button class="strategy-tab hidden" data-tab="vivek_best" id="tab-vivek-best-btn">
                         <i class="fa-solid fa-gem text-cyan"></i> <span>Best High-Return Picks</span>
@@ -282,9 +281,10 @@
                             <option value="week_chg_desc">Weekly Move (1W %): High to Low</option>
                             <option value="zanger_score_desc">Zanger Score: Best Setups First</option>
                             <option value="pivot_near">Closest to Pivot Breakout</option>
-                            <option value="pct_down_desc">% Down from Peak: Deepest First</option>
+                            <option value="pct_down_desc">% Down from Top: Deepest First</option>
                             <option value="vivek_score_desc">Vivek High-Return Score: Best First</option>
-                            <option value="upside_desc">Upside to Peak %: Highest First</option>
+                            <option value="upside_desc">Upside to Top %: Highest First</option>
+                            <option value="qtr_12_beat_desc">Last 12Q Beat %: Highest First</option>
                             <option value="qtr_beat_desc">Qtr Profit Beat %: Highest First</option>
                             <option value="rs_comp_desc">RS Composite Score: High to Low</option>
                             <option value="rs_comp_asc">RS Composite Score: Low to High</option>
@@ -1299,7 +1299,7 @@
         </div>
     </footer>
 
-    <script src="app.js?v=5.1"></script>
+    <script src="app.js?v=5.2"></script>
 </body>
 
 </html>

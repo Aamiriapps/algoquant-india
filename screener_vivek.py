@@ -6,21 +6,25 @@ https://www.screener.in/screens/4183821/value-investing-style/
 
 Implements:
 1. Fetches all companies from Screener.in (4183821), always skipping alcohol stocks.
-2. Enriches 5-year daily OHLCV to compute Highest Price (5Y Peak & 52W Peak), % Down from Highest Price,
-   Upside % back to peak, and sorts by % Down from Highest Price (deepest value discounts first).
-3. Identifies companies that declared their Highest-Ever Quarterly Net Profit using Yahoo Finance
-   quarterly + multi-year annual income timeseries AND polite persistent Screener.in 13-quarter verification.
-4. Analyzes technical chart patterns (Cup & Handle, Double Bottom Reversal, Flat Base, Bull Flag,
-   50 EMA Reclaim & Consolidation Coil) to rank the best high-return picks with Entry, SL & Targets.
+2. Classifies every company accurately into PSU vs Non-PSU using live NSE PSU indices
+   (NIFTY PSE, NIFTY PSU Bank, NIFTY CPSE) + verified Central/State PSU registry.
+3. Fetches split-adjusted All-Time Top (High.All) and 32-quarter Net Profit history via
+   TradingView India Scanner + Screener.in 13-quarter verification + 5Y daily OHLCV.
+4. Sorts strictly by % Down from Top (deepest discounts first) and marks companies that
+   posted their Highest Quarterly Profit in the Last 12 Quarters (as well as All-Time/8Y peak).
+5. Analyzes technical chart patterns (Cup & Handle, Double Bottom Reversal, Flat Base, Bull Flag,
+   50 EMA Reclaim & Accumulation Box) with Entry, SL & Target levels.
 """
 
 import os
 import re
+import csv
 import json
 import time
 import html
 import threading
 import urllib.request
+from io import StringIO
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -40,6 +44,7 @@ os.makedirs(CACHE_DIR, exist_ok=True)
 CACHE_FILE = os.path.join(CACHE_DIR, "scan_vivek.json")
 RAW_VIVEK_CACHE = os.path.join(CACHE_DIR, "screener_4183821_raw.json")
 QUARTERS_CACHE_FILE = os.path.join(CACHE_DIR, "screener_quarters.json")
+PSU_CACHE_FILE = os.path.join(CACHE_DIR, "psu_universe.json")
 
 VIVEK_SCREEN_URL = "https://www.screener.in/screens/4183821/value-investing-style/"
 USER_AGENT = (
@@ -54,6 +59,47 @@ BSE_TO_NSE_ALIAS = {
     "512399": "SERA",
     "515008": "MODINSU",
     "544224": "AFCOM",
+}
+
+# Verified Central/State PSUs, PSU Banks, PSU Insurance, Defence/Rail/Power/Energy PSUs
+KNOWN_PSU_SYMBOLS = {
+    # Maharatna / Navratna / Miniratna Energy, Oil, Gas, Coal, Power & Mining PSUs
+    "COALINDIA", "MAHACOAL", "ONGC", "OIL", "IOC", "BPCL", "HINDPETRO", "GAIL", "PETRONET",
+    "CHENNPETRO", "MRPL", "IGL", "MGL", "GUJGASLTD", "GSPL", "GUJENERGY", "GMDCLTD",
+    "NTPC", "NTPCGREEN", "POWERGRID", "NHPC", "SJVN", "NLCINDIA", "PTC", "IREDA",
+    "PFC", "RECLTD", "HUDCO", "IRFC",
+    "NMDC", "NMDCS", "SAIL", "NATIONALUM", "HINDCOPPER", "MOIL", "KIOCL", "GMDC",
+    # Defence, Heavy Engineering, Rail, Logistics & Space/Tech PSUs
+    "HAL", "BEL", "MAZDOCK", "COCHINSHIP", "GRSE", "BDL", "BEML", "MIDHANI", "BHEL",
+    "IRCTC", "RVNL", "RAILTEL", "RITES", "IRCON", "CONCOR", "SCI", "ENGINERSIN", "NBCC",
+    "MSTC", "MMTC", "STCINDIA", "ITI", "BALMLAWRIE", "ITDC", "NHIT",
+    # PSU Fertilizers & Chemicals
+    "GNFC", "GSFC", "RCF", "NFL", "FACT",
+    # PSU Insurance & Banking
+    "LICI", "GICRE", "NIACL",
+    "SBIN", "BANKBARODA", "PNB", "CANBK", "UNIONBANK", "INDIANB", "BANKINDIA",
+    "MAHABANK", "IOB", "CENTRALBK", "UCOBANK", "PSB", "IDBI", "J&KBANK",
+}
+
+PSU_SUB_LABELS = {
+    "SBIN": "PSU Bank", "BANKBARODA": "PSU Bank", "PNB": "PSU Bank", "CANBK": "PSU Bank",
+    "UNIONBANK": "PSU Bank", "INDIANB": "PSU Bank", "BANKINDIA": "PSU Bank", "MAHABANK": "PSU Bank",
+    "IOB": "PSU Bank", "CENTRALBK": "PSU Bank", "UCOBANK": "PSU Bank", "PSB": "PSU Bank",
+    "IDBI": "PSU Bank", "J&KBANK": "PSU Bank (State)",
+    "LICI": "PSU Insurance", "GICRE": "PSU Insurance", "NIACL": "PSU Insurance",
+    "HAL": "PSU Defence", "BEL": "PSU Defence", "MAZDOCK": "PSU Defence", "COCHINSHIP": "PSU Defence",
+    "GRSE": "PSU Defence", "BDL": "PSU Defence", "BEML": "PSU Defence", "MIDHANI": "PSU Defence",
+    "IRCTC": "PSU Railway", "IRFC": "PSU Railway Fin", "RVNL": "PSU Railway", "RAILTEL": "PSU Railway",
+    "RITES": "PSU Railway", "IRCON": "PSU Railway", "CONCOR": "PSU Logistics",
+    "PFC": "PSU Finance", "RECLTD": "PSU Finance", "IREDA": "PSU Finance", "HUDCO": "PSU Finance",
+    "NTPC": "PSU Power", "NTPCGREEN": "PSU Power", "POWERGRID": "PSU Power", "NHPC": "PSU Power",
+    "SJVN": "PSU Power", "NLCINDIA": "PSU Power", "GUJENERGY": "State PSU Energy",
+    "COALINDIA": "PSU Mining", "MAHACOAL": "PSU Coal (CIL)", "NMDC": "PSU Mining",
+    "SAIL": "PSU Metals", "NATIONALUM": "PSU Metals", "HINDCOPPER": "PSU Metals",
+    "ONGC": "PSU Oil & Gas", "OIL": "PSU Oil & Gas", "IOC": "PSU Oil & Gas", "BPCL": "PSU Oil & Gas",
+    "HINDPETRO": "PSU Oil & Gas", "GAIL": "PSU Oil & Gas", "PETRONET": "PSU Gas JV",
+    "CHENNPETRO": "PSU Refinery", "MRPL": "PSU Refinery", "GNFC": "State PSU Chem",
+    "BHEL": "PSU Cap Goods", "SCI": "PSU Shipping", "NHIT": "PSU Infra Trust",
 }
 
 
@@ -98,6 +144,54 @@ def _to_float(val):
         return None
 
 
+def fetch_psu_symbols() -> set:
+    """Loads official NSE PSE / PSU Bank / CPSE index constituents merged with verified PSU list."""
+    if os.path.exists(PSU_CACHE_FILE):
+        try:
+            if (time.time() - os.path.getmtime(PSU_CACHE_FILE)) < 86400:
+                with open(PSU_CACHE_FILE, "r", encoding="utf-8") as f:
+                    cached = json.load(f)
+                if isinstance(cached, list) and cached:
+                    return set(cached) | KNOWN_PSU_SYMBOLS
+        except Exception:
+            pass
+
+    psu_syms = set(KNOWN_PSU_SYMBOLS)
+    urls = [
+        "https://nsearchives.nseindia.com/content/indices/ind_niftypselist.csv",
+        "https://nsearchives.nseindia.com/content/indices/ind_niftypsubanklist.csv",
+        "https://www.niftyindices.com/IndexConstituent/ind_niftycpselist.csv",
+    ]
+    headers = {"User-Agent": USER_AGENT, "Referer": "https://www.nseindia.com/"}
+    for url in urls:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=8) as resp:
+                txt = resp.read().decode("utf-8", errors="replace")
+            if "Symbol" not in txt:
+                continue
+            reader = csv.DictReader(StringIO(txt))
+            for row in reader:
+                sym = (row.get("Symbol") or "").strip().upper()
+                if sym:
+                    psu_syms.add(sym)
+        except Exception:
+            continue
+
+    try:
+        with open(PSU_CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(sorted(psu_syms), f, indent=2)
+    except Exception:
+        pass
+    return psu_syms
+
+
+def classify_psu(symbol: str, name: str, psu_set: set) -> tuple[bool, str]:
+    sym_u = (symbol or "").upper().strip()
+    if sym_u in psu_set:
+        return True, PSU_SUB_LABELS.get(sym_u, "Central / State PSU")
+    return False, "Private / Non-PSU"
+
+
 def fetch_vivek_screener_list(screen_id: str = "4183821", max_pages: int = 20) -> list:
     """Fetches all companies across paginated Screener.in 4183821 results."""
     headers = {"User-Agent": USER_AGENT}
@@ -122,8 +216,8 @@ def fetch_vivek_screener_list(screen_id: str = "4183821", max_pages: int = 20) -
             ]
             if len(cols) < 12:
                 continue
-            links = re.findall(r"/company/([A-Za-z0-9_-]+)/", r)
-            raw_sym = (links[0] if links else cols[1]).upper().strip()
+            links = re.findall(r'/company/([^/"\']+)/', r)
+            raw_sym = html.unescape(links[0]).upper().strip() if links else cols[1].upper().strip()
             sym = BSE_TO_NSE_ALIAS.get(raw_sym, raw_sym)
             if sym in seen:
                 continue
@@ -172,6 +266,68 @@ def fetch_vivek_screener_list(screen_id: str = "4183821", max_pages: int = 20) -
     return []
 
 
+def _fetch_tv_batch(stocks: list) -> dict:
+    """
+    Fetches split-adjusted All-Time High (High.All), 52W High, CMP, and up to 32 quarters
+    of Net Income (net_income_fq_h) in INR from TradingView India Scanner in <2 seconds.
+    """
+    tv_map = {}
+    tickers = []
+    sym_lookup = {}
+    for s in stocks:
+        sym = (s.get("symbol") or "").strip().upper()
+        slug = (s.get("screener_slug") or sym).strip().upper()
+        if not sym or " " in sym:
+            continue
+        if sym.isdigit():
+            t = f"BSE:{sym}"
+            tickers.append(t)
+            sym_lookup[t] = sym
+        else:
+            t = f"NSE:{sym}"
+            tickers.append(t)
+            sym_lookup[t] = sym
+            if slug != sym and not " " in slug:
+                tb = f"BSE:{slug}" if slug.isdigit() else f"NSE:{slug}"
+                tickers.append(tb)
+                sym_lookup[tb] = sym
+
+    cols = ["name", "close", "High.All", "price_52_week_high", "net_income_fq_h", "sector", "industry"]
+    for i in range(0, len(tickers), 160):
+        chunk = tickers[i:i + 160]
+        body = json.dumps({"symbols": {"tickers": chunk}, "columns": cols}).encode("utf-8")
+        req = urllib.request.Request(
+            "https://scanner.tradingview.com/india/scan",
+            data=body,
+            headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=14) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            for row in data.get("data", []):
+                tv_ticker = row.get("s", "")
+                mapped_sym = sym_lookup.get(tv_ticker, tv_ticker.split(":")[-1])
+                d = row.get("d") or []
+                if len(d) < 5:
+                    continue
+                if mapped_sym in tv_map and tv_ticker.startswith("BSE:"):
+                    continue
+                raw_qh = d[4] if isinstance(d[4], list) else []
+                q_hist_cr = [round(float(v) / 1e7, 2) for v in raw_qh if v is not None]
+                tv_map[mapped_sym] = {
+                    "close": safe_num(d[1], 0.0, 2),
+                    "ath": safe_num(d[2], 0.0, 2),
+                    "high_52w": safe_num(d[3], 0.0, 2),
+                    "q_hist_cr": q_hist_cr,  # Newest-first! [0] = latest quarter
+                    "tv_sector": d[5] or "",
+                    "tv_industry": d[6] or "",
+                }
+        except Exception as e:
+            print(f"[VIVEK] TradingView batch warning: {e}")
+    return tv_map
+
+
 def _load_quarters_cache() -> dict:
     if os.path.exists(QUARTERS_CACHE_FILE):
         try:
@@ -196,8 +352,9 @@ def _save_quarters_cache(qcache: dict):
 def _fetch_screener_13q(slug: str) -> dict | None:
     """Politely scrapes Screener.in #quarters Net Profit history for one company."""
     headers = {"User-Agent": USER_AGENT}
+    encoded_slug = urllib.request.quote(slug, safe="&")
     for suffix in ("/consolidated/", "/"):
-        url = f"https://www.screener.in/company/{slug}{suffix}"
+        url = f"https://www.screener.in/company/{encoded_slug}{suffix}"
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as r:
                 txt = r.read().decode("utf-8", errors="replace")
@@ -231,7 +388,7 @@ def _fetch_screener_13q(slug: str) -> dict | None:
 
 
 def _hydrate_screener_quarters_async(slugs: list):
-    """Politely fills cache/screener_quarters.json in the background (1 req / 1.6s) without hitting 429s."""
+    """Politely fills cache/screener_quarters.json in the background without hitting 429 bursts."""
     global _HYDRATING_QTRS
     with _QTR_LOCK:
         if _HYDRATING_QTRS:
@@ -240,28 +397,28 @@ def _hydrate_screener_quarters_async(slugs: list):
     try:
         qcache = _load_quarters_cache()
         now_ts = time.time()
-        ttl = 14 * 86400  # 14 days
+        ttl = 14 * 86400
         todo = [
             slug for slug in slugs
-            if slug not in qcache or (now_ts - float(qcache[slug].get("fetched_ts", 0))) > ttl
+            if slug and " " not in slug and (slug not in qcache or (now_ts - float(qcache[slug].get("fetched_ts", 0))) > ttl)
         ]
         for idx, slug in enumerate(todo):
             res = _fetch_screener_13q(slug)
             if res and res.get("rate_limited"):
-                time.sleep(8.0)
+                time.sleep(10.0)
                 continue
             if res:
                 qcache[slug] = res
-                if (idx + 1) % 10 == 0:
+                if (idx + 1) % 8 == 0:
                     _save_quarters_cache(qcache)
-            time.sleep(1.6)
+            time.sleep(2.2)
         _save_quarters_cache(qcache)
     finally:
         _HYDRATING_QTRS = False
 
 
 def _fetch_yahoo_quarterly_profit(sym: str, raw_slug: str) -> dict:
-    """Fetches Yahoo quarterly + multi-year annual Net Income timeseries (crumb-free)."""
+    """Fallback Yahoo quarterly + annual Net Income timeseries."""
     headers = {"User-Agent": USER_AGENT}
     now_ts = int(time.time())
     variants = [f"{sym}.BO"] if sym.isdigit() else [f"{sym}.NS", f"{sym}.BO"]
@@ -277,32 +434,30 @@ def _fetch_yahoo_quarterly_profit(sym: str, raw_slug: str) -> dict:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=8) as r:
                 d = json.loads(r.read().decode("utf-8"))
             res = (d.get("timeseries") or {}).get("result") or []
-            q_vals, q_dates, a_vals = [], [], []
+            q_vals, a_vals = [], []
             for entry in res:
                 if "quarterlyNetIncome" in entry:
                     for it in entry["quarterlyNetIncome"]:
                         rv = (it.get("reportedValue") or {}).get("raw")
                         if rv is not None:
                             q_vals.append(round(float(rv) / 1e7, 2))
-                            q_dates.append(it.get("asOfDate", ""))
                 if "annualNetIncome" in entry:
                     for it in entry["annualNetIncome"]:
                         rv = (it.get("reportedValue") or {}).get("raw")
                         if rv is not None:
                             a_vals.append(round(float(rv) / 1e7, 2))
             if q_vals or a_vals:
-                return {"q_vals": q_vals, "q_dates": q_dates, "a_vals": a_vals}
+                return {"q_vals": q_vals, "a_vals": a_vals}
         except Exception:
             continue
-    return {"q_vals": [], "q_dates": [], "a_vals": []}
+    return {"q_vals": [], "a_vals": []}
 
 
-def detect_value_chart_pattern(df: pd.DataFrame, highest_5y: float) -> dict:
+def detect_value_chart_pattern(df: pd.DataFrame) -> dict:
     """
     Analyzes technical chart patterns tailored for Value + Record-Profit stocks:
-    - Reuses strict Dan Zanger patterns when near highs (Cup & Handle, Asc Triangle, Flat Base, HTF, Bull Flag)
-    - Detects Double Bottom Reversal, 50 EMA Reclaim / Accumulation Box, and Stage-1 Base Coil for
-      deeply discounted value turnarounds.
+    - Uses strict Dan Zanger patterns in Stage-2 uptrends (>50 EMA and near 200 DMA)
+    - Detects Double Bottom Reversal, Tight Accumulation Box, Stage-2 Recovery, and Base Coils.
     """
     curr_close = safe_num(df["close"].iloc[-1], 0.0, 2)
     prev_close = safe_num(df["close"].iloc[-2] if len(df) >= 2 else curr_close, curr_close, 2)
@@ -318,21 +473,17 @@ def detect_value_chart_pattern(df: pd.DataFrame, highest_5y: float) -> dict:
     curr_rsi = safe_num(df["rsi14"].iloc[-1] if "rsi14" in df.columns else 50.0, 50.0, 1)
     curr_atr = safe_num(df["atr"].iloc[-1] if "atr" in df.columns else curr_close * 0.025, curr_close * 0.025, 2)
 
-    # 1. Try strict Zanger breakout bases ONLY when stock is in a healthy Stage-2 uptrend above 50 EMA / 200 DMA
     z_pat = detect_zanger_pattern(df) if (len(df) >= 120 and curr_close > ema50 and curr_close > dma200 * 0.95) else None
     if z_pat:
         pivot = float(z_pat["pivot_price"])
         pct_piv = ((curr_close - pivot) / pivot) * 100.0 if pivot > 0 else 0.0
-        pattern_name = z_pat["pattern"]
-        pattern_desc = z_pat["pattern_desc"]
-        base_low = float(z_pat["base_low"])
         setup_quality = 35 if (-4.5 <= pct_piv <= 5.0) else 24
         signal_state = "BREAKOUT / COILED BASE" if (-4.5 <= pct_piv <= 5.0) else "EXTENDED FROM BASE"
         return {
-            "pattern": pattern_name,
-            "pattern_desc": pattern_desc,
+            "pattern": z_pat["pattern"],
+            "pattern_desc": z_pat["pattern_desc"],
             "pivot_price": round(pivot, 2),
-            "base_low": round(base_low, 2),
+            "base_low": round(float(z_pat["base_low"]), 2),
             "signal_state": signal_state,
             "tech_score": setup_quality,
             "ema20": ema20,
@@ -345,14 +496,12 @@ def detect_value_chart_pattern(df: pd.DataFrame, highest_5y: float) -> dict:
             "vol_ratio": vol_ratio,
         }
 
-    # 2. Value Turnaround Patterns (for stocks down 15%-60% from 5Y highs)
     recent_90 = df.tail(min(90, len(df))).reset_index(drop=True)
     recent_25 = df.tail(min(25, len(df)))
     box_high = safe_num(recent_25["high"].max(), curr_close * 1.05, 2)
     box_low = safe_num(recent_25["low"].min(), curr_close * 0.93, 2)
     box_range_pct = ((box_high - box_low) / box_high) * 100.0 if box_high > 0 else 20.0
 
-    # Check Double Bottom W-Reversal in 90-day window
     pattern_name = "Downtrend / Wait for Base"
     pattern_desc = "Below 50 EMA and Supertrend Red. Wait for price to reclaim 20/50 EMA before buying."
     pivot_price = box_high
@@ -416,13 +565,137 @@ def detect_value_chart_pattern(df: pd.DataFrame, highest_5y: float) -> dict:
     }
 
 
-def _enrich_vivek_stock(stock: dict, qcache: dict) -> dict | None:
+def _evaluate_quarterly_records(stock: dict, qcache: dict, tv_info: dict) -> dict:
+    """
+    Evaluates:
+    1) is_highest_12q: Is Latest Quarter Profit the highest in the Last 12 Quarters (3 Years)?
+    2) is_highest_ever_qtr: Is Latest Quarter Profit the highest across full available history (up to 32Q/8Y)?
+    Prefers Screener #quarters when cached (exact Indian GAAP/Ind-AS published numbers),
+    then TradingView 32Q history (fast, internally consistent INR), then Yahoo fallback.
+    """
+    sym = stock["symbol"]
+    raw_slug = stock.get("screener_slug", sym)
+    np_qtr = float(stock.get("np_qtr") or 0.0)
+    np_12m = float(stock.get("np_12m") or 0.0)
+    q_var = stock.get("profit_var_pct")
+
+    is_highest_12q = False
+    is_highest_ever = False
+    qtr_12_peak = None
+    qtr_12_beat_pct = 0.0
+    qtr_12_count = 0
+    qtr_beat_pct = 0.0
+    prev_peak_qtr = None
+    qtr_source = "Screener Table"
+    qtr_summary = f"Latest Qtr NP: ₹{np_qtr:,.1f} Cr"
+
+    q_entry = qcache.get(raw_slug) or qcache.get(sym)
+    tv_q = list(tv_info.get("q_hist_cr") or []) if tv_info else []
+
+    if q_entry and isinstance(q_entry.get("profits"), list) and len(q_entry["profits"]) >= 4:
+        # Screener table is chronological oldest -> newest
+        profits = [float(x) for x in q_entry["profits"]]
+        periods = q_entry.get("periods") or []
+        latest_val = profits[-1]
+        latest_lbl = periods[-1] if periods else "Latest Qtr"
+        last12 = profits[-12:]  # Up to last 12 quarters including latest
+        qtr_12_count = len(last12)
+        prior_11 = last12[:-1]
+        prior_11_max = max(prior_11) if prior_11 else 0.0
+        prior_all_max = max(profits[:-1])
+
+        if latest_val > 0 and prior_11 and latest_val > prior_11_max:
+            is_highest_12q = True
+            qtr_12_peak = round(prior_11_max, 2)
+            qtr_12_beat_pct = round(((latest_val - prior_11_max) / abs(prior_11_max)) * 100.0, 1) if prior_11_max != 0 else 100.0
+
+        # Check all-time / full TV history as well before marking all-time highest
+        if latest_val > 0 and latest_val > prior_all_max:
+            if tv_q and len(tv_q) > len(profits):
+                tv_latest = float(tv_q[0])
+                tv_all_prior = max(float(x) for x in tv_q[1:])
+                is_highest_ever = bool(tv_latest > 0 and tv_latest > tv_all_prior)
+            else:
+                is_highest_ever = True
+
+        prev_peak_qtr = round(prior_all_max, 2)
+        qtr_beat_pct = round(((latest_val - prior_all_max) / abs(prior_all_max)) * 100.0, 1) if (latest_val > prior_all_max and prior_all_max != 0) else qtr_12_beat_pct
+        qtr_source = f"Screener {len(profits)}Q"
+        if is_highest_12q:
+            qtr_summary = f"{latest_lbl}: ₹{latest_val:,.1f} Cr > prior {len(prior_11)}Q peak ₹{prior_11_max:,.1f} Cr (+{qtr_12_beat_pct}%)"
+        else:
+            qtr_summary = f"{latest_lbl}: ₹{latest_val:,.1f} Cr vs {len(last12)}Q peak ₹{max(last12):,.1f} Cr"
+
+    elif len(tv_q) >= 4:
+        # TradingView net_income_fq_h is newest-first: [0] = latest
+        latest_val = float(tv_q[0])
+        last12 = tv_q[:12]
+        qtr_12_count = len(last12)
+        prior_11 = last12[1:]
+        prior_11_max = max(prior_11) if prior_11 else 0.0
+        prior_all_max = max(tv_q[1:])
+
+        if latest_val > 0 and prior_11 and latest_val > prior_11_max:
+            is_highest_12q = True
+            qtr_12_peak = round(prior_11_max, 2)
+            qtr_12_beat_pct = round(((latest_val - prior_11_max) / abs(prior_11_max)) * 100.0, 1) if prior_11_max != 0 else 100.0
+
+        if latest_val > 0 and latest_val > prior_all_max:
+            is_highest_ever = True
+
+        prev_peak_qtr = round(prior_all_max, 2)
+        qtr_beat_pct = round(((latest_val - prior_all_max) / abs(prior_all_max)) * 100.0, 1) if (is_highest_ever and prior_all_max != 0) else qtr_12_beat_pct
+        qtr_source = f"TradingView {len(tv_q)}Q"
+        disp_np = np_qtr if np_qtr > 0 else latest_val
+        if is_highest_12q:
+            qtr_summary = f"Latest Qtr ₹{disp_np:,.1f} Cr (TV ₹{latest_val:,.1f} Cr > {len(last12)}Q peak ₹{prior_11_max:,.1f} Cr, +{qtr_12_beat_pct}%)"
+        else:
+            qtr_summary = f"Latest Qtr ₹{disp_np:,.1f} Cr vs {len(last12)}Q peak ₹{max(last12):,.1f} Cr"
+
+    elif np_qtr > 0 and (q_var is None or q_var > 0):
+        yf_q = _fetch_yahoo_quarterly_profit(sym, raw_slug)
+        q_vals = yf_q.get("q_vals", [])
+        a_vals = yf_q.get("a_vals", [])
+        if len(q_vals) >= 4:
+            latest_yf = float(q_vals[-1])
+            prior_q_max = max(float(x) for x in q_vals[:-1])
+            qtr_12_count = len(q_vals)
+            prior_a_avg = (max(float(x) for x in a_vals[:-1]) / 4.0) if len(a_vals) > 1 else 0.0
+            np_12m_avg = (np_12m / 4.0) if np_12m > 0 else 0.0
+            if latest_yf > prior_q_max and latest_yf > 0:
+                is_highest_12q = True
+                qtr_12_peak = round(prior_q_max, 2)
+                qtr_12_beat_pct = round(((latest_yf - prior_q_max) / abs(prior_q_max)) * 100.0, 1) if prior_q_max != 0 else 100.0
+                if latest_yf >= prior_a_avg * 0.95 and np_qtr >= np_12m_avg * 0.98:
+                    is_highest_ever = True
+                prev_peak_qtr = qtr_12_peak
+                qtr_beat_pct = qtr_12_beat_pct
+                qtr_source = f"Yahoo {len(q_vals)}Q + {len(a_vals)}Y"
+                qtr_summary = f"Latest Qtr: ₹{np_qtr:,.1f} Cr > {len(q_vals)}Q peak ₹{prior_q_max:,.1f} Cr (+{qtr_12_beat_pct}%)"
+
+    return {
+        "is_highest_12q": bool(is_highest_12q),
+        "is_highest_ever_qtr": bool(is_highest_ever),
+        "qtr_12_peak": qtr_12_peak,
+        "qtr_12_beat_pct": round(qtr_12_beat_pct, 1),
+        "qtr_12_count": qtr_12_count,
+        "prev_peak_qtr": prev_peak_qtr,
+        "qtr_beat_pct": round(qtr_beat_pct, 1),
+        "qtr_source": qtr_source,
+        "qtr_summary": qtr_summary,
+    }
+
+
+def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -> dict | None:
     sym = stock["symbol"]
     raw_slug = stock.get("screener_slug", sym)
     if is_alcohol_stock(sym, name=stock.get("name", "")):
         return None
 
+    tv_info = tv_map.get(sym) or tv_map.get(raw_slug) or {}
     screener_cmp = float(stock.get("cmp", 0.0) or 0.0)
+    tv_close = float(tv_info.get("close", 0.0) or 0.0)
+
     df = None
     try:
         df = fetch_stock_data(sym, range_str="5y", interval="1d")
@@ -435,23 +708,29 @@ def _enrich_vivek_stock(stock: dict, qcache: dict) -> dict | None:
         latest_close = safe_num(df["close"].iloc[-1], screener_cmp, 2)
         last_dt = df["date"].iloc[-1] if "date" in df.columns else None
         is_stale = hasattr(last_dt, "date") and (last_dt.date() < datetime.now().date()) and (datetime.now().weekday() < 5) and (datetime.now().hour >= 9)
-        curr_close = screener_cmp if (is_stale and screener_cmp > 0) else (latest_close if latest_close > 0 else screener_cmp)
+        if tv_close > 0:
+            curr_close = tv_close
+        elif is_stale and screener_cmp > 0:
+            curr_close = screener_cmp
+        else:
+            curr_close = latest_close if latest_close > 0 else screener_cmp
+
         prev_close = safe_num(df["close"].iloc[-1] if is_stale else df["close"].iloc[-2], curr_close, 2)
         day_chg_pct = round(((curr_close / prev_close) - 1.0) * 100.0, 2) if prev_close > 0 else 0.0
 
-        highest_5y = max(safe_num(df["high"].max(), curr_close, 2), curr_close)
-        high_52w = max(safe_num(df["high"].tail(252).max(), curr_close, 2), curr_close)
+        high_5y = max(safe_num(df["high"].max(), curr_close, 2), curr_close)
+        high_52w = max(safe_num(tv_info.get("high_52w", 0.0), 0.0, 2), safe_num(df["high"].tail(252).max(), curr_close, 2), curr_close)
         roc20 = safe_num(df["roc20"].iloc[-1] if "roc20" in df.columns else 0.0, 0.0, 2)
         roc60 = safe_num(df["roc60"].iloc[-1] if "roc60" in df.columns else 0.0, 0.0, 2)
-        tech = detect_value_chart_pattern(df, highest_5y)
+        tech = detect_value_chart_pattern(df)
         has_ohlcv = True
     else:
-        if screener_cmp <= 0:
+        curr_close = tv_close if tv_close > 0 else screener_cmp
+        if curr_close <= 0:
             return None
-        curr_close = screener_cmp
         day_chg_pct = 0.0
-        highest_5y = curr_close
-        high_52w = curr_close
+        high_5y = curr_close
+        high_52w = max(safe_num(tv_info.get("high_52w", 0.0), 0.0, 2), curr_close)
         roc20, roc60 = 0.0, 0.0
         tech = {
             "pattern": "No Daily OHLCV",
@@ -474,138 +753,121 @@ def _enrich_vivek_stock(stock: dict, qcache: dict) -> dict | None:
     if curr_close <= 0:
         return None
 
-    pct_down_high = round(((highest_5y - curr_close) / highest_5y) * 100.0, 2) if highest_5y > 0 else 0.0
-    pct_down_52w = round(((high_52w - curr_close) / high_52w) * 100.0, 2) if high_52w > 0 else 0.0
-    upside_to_high = round(((highest_5y - curr_close) / curr_close) * 100.0, 1) if curr_close > 0 else 0.0
+    # Use split-adjusted TradingView All-Time Top (High.All) when available, else 5Y High
+    tv_ath = safe_num(tv_info.get("ath", 0.0), 0.0, 2)
+    highest_top = max(tv_ath, curr_close) if tv_ath > 0 else high_5y
+    top_label = "All-Time Top" if tv_ath > 0 else "5Y Top"
 
-    # Check Highest-Ever Quarterly Net Profit
+    pct_down_top = round(((highest_top - curr_close) / highest_top) * 100.0, 2) if highest_top > 0 else 0.0
+    pct_down_52w = round(((high_52w - curr_close) / high_52w) * 100.0, 2) if high_52w > 0 else 0.0
+    upside_to_top = round(((highest_top - curr_close) / curr_close) * 100.0, 1) if curr_close > 0 else 0.0
+
+    # Evaluate 12-Quarter & All-Time Quarterly Net Profit records
+    q_res = _evaluate_quarterly_records(stock, qcache, tv_info)
+    is_highest_12q = q_res["is_highest_12q"]
+    is_highest_ever = q_res["is_highest_ever_qtr"]
     np_qtr = float(stock.get("np_qtr") or 0.0)
     np_12m = float(stock.get("np_12m") or 0.0)
     q_var = stock.get("profit_var_pct")
 
-    is_highest_qtr = False
-    prev_peak_qtr = None
-    qtr_beat_pct = 0.0
-    qtr_source = "Screener Table"
-    qtr_summary = f"Latest Qtr NP: ₹{np_qtr:,.1f} Cr"
+    # Classify PSU vs Non-PSU
+    is_psu, psu_type = classify_psu(sym, stock.get("name", ""), psu_set)
 
-    q_entry = qcache.get(raw_slug) or qcache.get(sym)
-    if np_qtr > 0 and (q_var is None or q_var > 0):
-        if q_entry and isinstance(q_entry.get("profits"), list) and len(q_entry["profits"]) >= 4:
-            profits = q_entry["profits"]
-            periods = q_entry.get("periods") or []
-            latest_scr = float(profits[-1])
-            prior_max = max(float(x) for x in profits[:-1])
-            if latest_scr > prior_max and latest_scr > 0:
-                is_highest_qtr = True
-                prev_peak_qtr = round(prior_max, 2)
-                qtr_beat_pct = round(((latest_scr - prior_max) / abs(prior_max)) * 100.0, 1) if prior_max != 0 else 100.0
-                latest_lbl = periods[-1] if periods else "Latest Qtr"
-                qtr_source = f"Screener {len(profits)}Q Verified"
-                qtr_summary = f"{latest_lbl}: ₹{latest_scr:,.1f} Cr vs {len(profits)-1}Q peak ₹{prior_max:,.1f} Cr (+{qtr_beat_pct}%)"
-        else:
-            yf_q = _fetch_yahoo_quarterly_profit(sym, raw_slug)
-            q_vals = yf_q.get("q_vals", [])
-            a_vals = yf_q.get("a_vals", [])
-            if len(q_vals) >= 2:
-                latest_yf = float(q_vals[-1])
-                prior_q_max = max(float(x) for x in q_vals[:-1])
-                prior_a_avg = (max(float(x) for x in a_vals[:-1]) / 4.0) if len(a_vals) > 1 else 0.0
-                np_12m_avg = (np_12m / 4.0) if np_12m > 0 else 0.0
-                if (
-                    latest_yf > prior_q_max
-                    and latest_yf > 0
-                    and latest_yf >= prior_a_avg * 0.95
-                    and np_qtr >= np_12m_avg * 0.98
-                ):
-                    is_highest_qtr = True
-                    prev_peak_qtr = round(prior_q_max, 2)
-                    qtr_beat_pct = round(((latest_yf - prior_q_max) / abs(prior_q_max)) * 100.0, 1) if prior_q_max != 0 else 100.0
-                    qtr_source = f"Yahoo {len(q_vals)}Q + {len(a_vals)}Y Annual"
-                    qtr_summary = f"Latest Qtr: ₹{np_qtr:,.1f} Cr vs prior peak ₹{prior_q_max:,.1f} Cr (+{qtr_beat_pct}%)"
-
-    # Risk, Stop-Loss & High-Return Target Ladder
+    # Risk, Stop-Loss & Target Ladder
     struct_sl = tech["supertrend"] if (tech["st_dir"] == 1 and tech["supertrend"] < curr_close) else tech["base_low"]
-    hard_sl_cap = round(curr_close * 0.92, 2)   # Max 8% risk ceiling for value swing entries
+    hard_sl_cap = round(curr_close * 0.92, 2)
     noise_cap = round(curr_close * 0.975, 2)
     stop_loss = round(min(noise_cap, max(hard_sl_cap, float(struct_sl))), 2)
     risk_pct = round(((curr_close - stop_loss) / curr_close) * 100.0, 2)
 
     target1 = round(curr_close * 1.15, 2)
-    target2 = round(max(curr_close * 1.30, min(highest_5y, curr_close * 1.40)), 2)
-    target_peak = round(highest_5y if highest_5y > curr_close * 1.05 else curr_close * 1.25, 2)
+    target2 = round(max(curr_close * 1.30, min(highest_top, curr_close * 1.40)), 2)
+    target_peak = round(highest_top if highest_top > curr_close * 1.05 else curr_close * 1.25, 2)
 
-    # Vivek High-Return Score (0-100): Record Earnings + Discount Runway + Technical Chart Reclaim
-    earn_pts = (32 if is_highest_qtr else (14 if (q_var or 0) > 10 and np_qtr > 0 else 4))
+    # Vivek Score (0-100)
+    if is_highest_ever:
+        earn_pts = 32
+    elif is_highest_12q:
+        earn_pts = 28
+    elif (q_var or 0) > 10 and np_qtr > 0:
+        earn_pts = 14
+    else:
+        earn_pts = 4
+
     roce_val = float(stock.get("roce") or 0.0)
     pe_val = stock.get("pe")
     qual_pts = min(14, int(roce_val / 3.0)) + (6 if (pe_val is not None and 5 <= pe_val <= 30) else 2)
-    # Sweet spot discount: 12% to 55% down from 5Y high gives huge upside without terminal collapse
-    if 12.0 <= pct_down_high <= 55.0:
+    if 12.0 <= pct_down_top <= 55.0:
         disc_pts = 18
-    elif 5.0 <= pct_down_high < 12.0:
+    elif 5.0 <= pct_down_top < 12.0:
         disc_pts = 12
-    elif pct_down_high > 55.0:
+    elif pct_down_top > 55.0:
         disc_pts = 10
     else:
         disc_pts = 8
     vivek_score = min(100, round(earn_pts + qual_pts + disc_pts + tech["tech_score"], 1))
 
     is_bullish_tech = tech["st_dir"] == 1 or curr_close >= tech["ema50"] or tech["tech_score"] >= 24
-    is_top_pick = bool(is_highest_qtr and is_bullish_tech and upside_to_high >= 10.0 and vivek_score >= 68)
+    is_top_pick = bool(is_highest_12q and is_bullish_tech and upside_to_top >= 10.0 and vivek_score >= 66)
 
     if is_top_pick:
-        verdict = "TOP HIGH-RETURN PICK (RECORD QTR + BULLISH CHART)"
+        verdict = "TOP HIGH-RETURN PICK (12Q RECORD + BULLISH CHART)"
         verdict_badge = "badge-success"
         action_plan = (
-            f"Strongest Vivek Value+Growth Match ({tech['pattern']}): Entry near ₹{curr_close:.2f} (above 50 EMA ₹{tech['ema50']:.2f}) | "
-            f"Hard SL ₹{stop_loss:.2f} (-{risk_pct}%) | T1 (+15%) ₹{target1:.2f} | T2 ₹{target2:.2f} | 5Y Peak Target ₹{target_peak:.2f} (+{upside_to_high}% upside)."
+            f"Highest Qtr Profit in last 12Q + {tech['pattern']}: Entry near ₹{curr_close:.2f} (50 EMA ₹{tech['ema50']:.2f}) | "
+            f"SL ₹{stop_loss:.2f} (-{risk_pct}%) | T1 ₹{target1:.2f} | T2 ₹{target2:.2f} | Top ₹{target_peak:.2f} (+{upside_to_top}%)."
         )
-    elif is_highest_qtr:
-        verdict = "RECORD QTR PROFIT — WATCH CHART PIVOT"
+    elif is_highest_12q:
+        verdict = "HIGHEST PROFIT IN LAST 12Q — WATCH PIVOT"
         verdict_badge = "badge-cyan"
         action_plan = (
-            f"Highest-Ever Qtr Profit confirmed ({qtr_summary}). Wait for breakout/close above ₹{tech['pivot_price']:.2f} "
-            f"with SL ₹{stop_loss:.2f} (-{risk_pct}%) targeting 5Y Peak ₹{target_peak:.2f}."
+            f"{q_res['qtr_summary']}. Watch breakout above ₹{tech['pivot_price']:.2f} "
+            f"with SL ₹{stop_loss:.2f} (-{risk_pct}%) targeting Top ₹{target_peak:.2f}."
         )
-    elif is_bullish_tech and pct_down_high >= 15.0:
-        verdict = "VALUE CHART REVERSAL (CHECK PROFIT)"
+    elif is_bullish_tech and pct_down_top >= 15.0:
+        verdict = "VALUE CHART REVERSAL"
         verdict_badge = "badge-warning"
         action_plan = (
-            f"{tech['pattern']} forming {pct_down_high}% below 5Y peak. SL ₹{stop_loss:.2f} (-{risk_pct}%), T1 ₹{target1:.2f}, Peak ₹{target_peak:.2f}."
+            f"{tech['pattern']} {pct_down_top}% below top. SL ₹{stop_loss:.2f} (-{risk_pct}%), T1 ₹{target1:.2f}, Top ₹{target_peak:.2f}."
         )
     else:
         verdict = "DEEP DISCOUNT — WAIT FOR TREND RECLAIM"
         verdict_badge = "badge-neutral"
         action_plan = (
-            f"Trading {pct_down_high}% below 5Y peak (₹{highest_5y:.2f}). Keep on radar until price reclaims 50 EMA ₹{tech['ema50']:.2f}."
+            f"Down {pct_down_top}% from top (₹{highest_top:.2f}). Wait for price to reclaim 50 EMA ₹{tech['ema50']:.2f}."
         )
 
+    sector_disp = (tv_info.get("tv_industry") or tv_info.get("tv_sector") or "Equities")
     reasons = [
-        f"Discount from 5Y Peak: -{pct_down_high}% (5Y High ₹{highest_5y:,.1f} | 52W High ₹{high_52w:,.1f} | Upside to Peak: +{upside_to_high}%)",
-        f"Quarterly Profit: {qtr_summary} | YoY Var: {q_var if q_var is not None else '--'}% | ROCE: {roce_val}% | P/E: {pe_val or '--'}",
-        f"Chart Pattern: {tech['pattern']} — {tech['pattern_desc']}",
+        f"Discount from {top_label}: -{pct_down_top}% (Top ₹{highest_top:,.1f} | 52W High ₹{high_52w:,.1f} | Upside: +{upside_to_top}%)",
+        f"12Q Profit Check: {q_res['qtr_summary']} | YoY Var: {q_var if q_var is not None else '--'}% | ROCE: {roce_val}% | P/E: {pe_val or '--'}",
+        f"Chart Pattern ({psu_type}): {tech['pattern']} — {tech['pattern_desc']}",
     ]
 
     return {
         "symbol": sym,
         "screener_slug": raw_slug,
         "name": stock["name"],
-        "sector": "Equities",
+        "is_psu": is_psu,
+        "psu_category": "PSU" if is_psu else "Non-PSU",
+        "psu_type": psu_type,
+        "sector": sector_disp,
         "signal_type": "BUY",
         "timeframe": "Daily (Value)",
         "trigger_date": datetime.now().strftime("%Y-%m-%d"),
         "days_ago": 0,
         "current_price": round(curr_close, 2),
         "day_chg_pct": day_chg_pct,
-        "highest_price": round(highest_5y, 2),
+        "highest_price": round(highest_top, 2),
+        "top_label": top_label,
+        "high_5y": round(high_5y, 2),
         "high_52w": round(high_52w, 2),
-        "pct_down_from_high": pct_down_high,
+        "pct_down_from_high": pct_down_top,
         "pct_down_from_52w": pct_down_52w,
-        "upside_to_high_pct": upside_to_high,
+        "upside_to_high_pct": upside_to_top,
         "trigger_price": tech["pivot_price"],
         "pivot_price": tech["pivot_price"],
-        "pct_from_trigger": round(-pct_down_high, 2),
+        "pct_from_trigger": round(-pct_down_top, 2),
         "main_ema": tech["ema50"],
         "main_ema_name": "50 EMA",
         "ema20": tech["ema20"],
@@ -626,17 +888,21 @@ def _enrich_vivek_stock(stock: dict, qcache: dict) -> dict | None:
         "pattern": tech["pattern"],
         "pattern_desc": tech["pattern_desc"],
         "signal_state": tech["signal_state"],
-        "is_highest_ever_qtr": is_highest_qtr,
+        "is_highest_12q": is_highest_12q,
+        "is_highest_ever_qtr": is_highest_ever,
+        "qtr_12_peak": q_res["qtr_12_peak"],
+        "qtr_12_beat_pct": q_res["qtr_12_beat_pct"],
+        "qtr_12_count": q_res["qtr_12_count"],
         "np_qtr": np_qtr,
-        "prev_peak_qtr": prev_peak_qtr,
-        "qtr_beat_pct": qtr_beat_pct,
-        "qtr_source": qtr_source,
-        "qtr_summary": qtr_summary,
+        "prev_peak_qtr": q_res["prev_peak_qtr"],
+        "qtr_beat_pct": q_res["qtr_beat_pct"],
+        "qtr_source": q_res["qtr_source"],
+        "qtr_summary": q_res["qtr_summary"],
         "is_top_pick": is_top_pick,
-        "is_actionable": is_top_pick or (is_highest_qtr and is_bullish_tech),
+        "is_actionable": is_top_pick or (is_highest_12q and is_bullish_tech),
         "vivek_score": vivek_score,
         "confidence_score": int(round(vivek_score / 14.3)),
-        "confidence_label": "TOP VALUE+PROFIT" if is_top_pick else ("RECORD QTR" if is_highest_qtr else "VALUE WATCH"),
+        "confidence_label": "TOP VALUE+12Q" if is_top_pick else ("12Q HIGHEST QTR" if is_highest_12q else "VALUE WATCH"),
         "suitability": verdict,
         "verdict_badge": verdict_badge,
         "reasons": reasons,
@@ -665,10 +931,11 @@ def _enrich_vivek_stock(stock: dict, qcache: dict) -> dict | None:
 
 def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> dict:
     """
-    Runs the complete Vivek Singhal Value Investing strategy:
-    1. All Screener 4183821 companies sorted descending by % down from highest price.
-    2. Highest-Ever Quarterly Profit verification + background Screener 13Q hydration.
-    3. Chart Pattern & Best High-Return ranked picks.
+    Runs the Vivek Singhal PSU vs Non-PSU Value Investing screener:
+    - Fetches all Screener 4183821 companies (excluding alcohol stocks)
+    - Separates into PSU & Non-PSU segments
+    - Sorts strictly descending by % Down from Top (High.All / 5Y High)
+    - Marks companies declaring Highest Quarterly Net Profit in Last 12 Quarters + All-Time Peak
     """
     t_start = time.time()
 
@@ -677,23 +944,28 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
             if (time.time() - os.path.getmtime(CACHE_FILE)) < 600:
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
                     cached = json.load(f)
-                if cached.get("status") == "success" and cached.get("signals"):
+                if (
+                    cached.get("status") == "success"
+                    and cached.get("signals")
+                    and "psu_count" in (cached.get("summary") or {})
+                ):
                     cached["signals"] = filter_out_alcohol_stocks(cached["signals"])
                     return cached
         except Exception:
             pass
 
     raw_stocks = fetch_vivek_screener_list("4183821")
+    psu_set = fetch_psu_symbols()
     qcache = _load_quarters_cache()
+    tv_map = _fetch_tv_batch(raw_stocks) if raw_stocks else {}
 
     enriched = []
     if raw_stocks:
         with ThreadPoolExecutor(max_workers=max_workers) as ex:
-            for item in ex.map(lambda s: _enrich_vivek_stock(s, qcache), raw_stocks):
+            for item in ex.map(lambda s: _enrich_vivek_stock(s, qcache, tv_map, psu_set), raw_stocks):
                 if item:
                     enriched.append(item)
 
-    # Resolve verified NSE industries and strip any alcohol-industry tickers
     if enriched and resolve_industries is not None:
         try:
             ind_map = resolve_industries([
@@ -709,22 +981,28 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
             pass
     enriched = filter_out_alcohol_stocks(enriched)
 
-    # Requirement 1: Default sort strictly by % Down from Highest Price (highest discount first)
-    enriched.sort(key=lambda x: (float(x.get("pct_down_from_high", 0.0)), float(x.get("vivek_score", 0.0))), reverse=True)
+    # Strict default sort: % Down from Top (deepest drop first)
+    enriched.sort(
+        key=lambda x: (float(x.get("pct_down_from_high", 0.0)), float(x.get("qtr_12_beat_pct", 0.0))),
+        reverse=True,
+    )
 
-    # Launch polite background Screener 13-quarter hydration for positive-growth candidates
+    # Launch polite Screener 13Q background verification for any uncached positive-profit names
     hydrate_slugs = [
         s.get("screener_slug", s["symbol"])
         for s in enriched
-        if s.get("np_qtr", 0) > 0 and (s["fundamentals"].get("np_growth_pct", 0) or 0) >= 0
+        if s.get("np_qtr", 0) > 0
     ]
     if hydrate_slugs:
         threading.Thread(target=_hydrate_screener_quarters_async, args=(hydrate_slugs,), daemon=True).start()
 
-    highest_qtr_list = [s for s in enriched if s.get("is_highest_ever_qtr")]
+    psu_list = [s for s in enriched if s.get("is_psu")]
+    non_psu_list = [s for s in enriched if not s.get("is_psu")]
+    highest_12q_list = [s for s in enriched if s.get("is_highest_12q")]
+    highest_ever_list = [s for s in enriched if s.get("is_highest_ever_qtr")]
     best_picks = sorted(
         [s for s in enriched if s.get("is_top_pick")],
-        key=lambda x: (float(x.get("vivek_score", 0.0)), float(x.get("upside_to_high_pct", 0.0))),
+        key=lambda x: (float(x.get("pct_down_from_high", 0.0)), float(x.get("vivek_score", 0.0))),
         reverse=True,
     )
 
@@ -732,7 +1010,7 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
     payload = {
         "status": "success",
         "mode": "vivek",
-        "strategy": "Vivek Singhal Value Investing & Record Qtr Profits",
+        "strategy": "Vivek Singhal Value Investing — PSU vs Non-PSU & 12Q Record Profits",
         "source_url": VIVEK_SCREEN_URL,
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "scan_duration_sec": t_elapsed,
@@ -741,11 +1019,16 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
         "signals": enriched,
         "summary": {
             "total_screen_stocks": len(enriched),
-            "highest_qtr_profit_count": len(highest_qtr_list),
+            "psu_count": len(psu_list),
+            "non_psu_count": len(non_psu_list),
+            "psu_highest_12q_count": sum(1 for s in psu_list if s.get("is_highest_12q")),
+            "non_psu_highest_12q_count": sum(1 for s in non_psu_list if s.get("is_highest_12q")),
+            "highest_12q_count": len(highest_12q_list),
+            "highest_qtr_profit_count": len(highest_ever_list),
             "top_high_return_picks_count": len(best_picks),
             "actionable_buys": len(best_picks),
             "actionable_sells": 0,
-            "not_suitable": max(0, len(enriched) - len(highest_qtr_list)),
+            "not_suitable": max(0, len(enriched) - len(highest_12q_list)),
             "pro_enhanced_picks": len(best_picks),
         },
     }
@@ -764,12 +1047,15 @@ if __name__ == "__main__":
     t0 = time.time()
     out = run_vivek_screener(force_refresh=True)
     sigs = out["signals"]
-    hi = [s for s in sigs if s["is_highest_ever_qtr"]]
-    top = sorted([s for s in sigs if s["is_top_pick"]], key=lambda x: x["vivek_score"], reverse=True)
-    print(f"Done in {time.time()-t0:.2f}s | All={len(sigs)} | HighestQtr={len(hi)} | BestPicks={len(top)}")
-    print("\nTop 5 Deepest % Down from 5Y Peak:")
-    for s in sigs[:5]:
-        print(f"  {s['symbol']:12} | CMP={s['current_price']:8.2f} | 5YHigh={s['highest_price']:8.2f} | Down=-{s['pct_down_from_high']}% | HighQ={s['is_highest_ever_qtr']} | Pat={s['pattern']}")
-    print("\nTop 8 Best High-Return Picks (Record Qtr + Bullish Chart):")
-    for s in top[:8]:
-        print(f"  {s['symbol']:12} | Score={s['vivek_score']:4.1f} | Down=-{s['pct_down_from_high']}% (+{s['upside_to_high_pct']}%) | {s['pattern']} | {s['qtr_summary']}")
+    sm = out["summary"]
+    print(f"Done in {time.time()-t0:.2f}s | Summary: {sm}")
+    psu = [s for s in sigs if s["is_psu"]]
+    non_psu = [s for s in sigs if not s["is_psu"]]
+    print("\nTop 8 PSU (Sorted by % Down from Top):")
+    for s in psu[:8]:
+        mark = f"12Q-HIGH (+{s['qtr_12_beat_pct']}%)" if s["is_highest_12q"] else "No"
+        print(f"  {s['symbol']:12} | {s['psu_type']:16} | CMP={s['current_price']:8.2f} | Top={s['highest_price']:8.2f} | Down=-{s['pct_down_from_high']:6.2f}% | 12Q={mark:18} | {s['pattern']}")
+    print("\nTop 8 Non-PSU (Sorted by % Down from Top):")
+    for s in non_psu[:8]:
+        mark = f"12Q-HIGH (+{s['qtr_12_beat_pct']}%)" if s["is_highest_12q"] else "No"
+        print(f"  {s['symbol']:12} | {s['psu_type']:16} | CMP={s['current_price']:8.2f} | Top={s['highest_price']:8.2f} | Down=-{s['pct_down_from_high']:6.2f}% | 12Q={mark:18} | {s['pattern']}")
