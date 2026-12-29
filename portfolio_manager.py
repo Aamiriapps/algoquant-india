@@ -1478,6 +1478,87 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
         h["allocation_pct"] = round((inv / total_invested * 100.0), 2) if total_invested > 0 else 0.0
         h["capital_weight_pct"] = round((inv / total_capital * 100.0), 2) if total_capital > 0 else 0.0
 
+    # Cross-check holdings against live RS > 80 Universe & Sector Rotation (O'Neil / Weinstein / Minervini Exit Rules)
+    rs_cache_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "scan_rsi.json")
+    rs_signals_map = {}
+    rs_sec_map = {}
+    if os.path.exists(rs_cache_path):
+        try:
+            with open(rs_cache_path, "r", encoding="utf-8") as rf:
+                rs_data = json.load(rf)
+            for s in rs_data.get("signals", []):
+                sym_u = (s.get("symbol") or "").upper()
+                if sym_u:
+                    rs_signals_map[sym_u] = s
+            for sec_row in ((rs_data.get("sector_rotation") or {}).get("sectors") or []):
+                rs_sec_map[sec_row.get("sector", "")] = sec_row
+        except Exception:
+            pass
+
+    rs_exit_count = 0
+    for h in analyzed_holdings:
+        sym_u = (h.get("symbol") or "").upper()
+        rs_match = rs_signals_map.get(sym_u)
+        in_rs_80 = bool(rs_match)
+        rs_rating = int(rs_match.get("rs_rating", 0)) if rs_match else None
+        sec_name = (rs_match.get("sub_industry") or rs_match.get("sector")) if rs_match else (h.get("sector") or "Equities")
+        sec_info = rs_sec_map.get(sec_name)
+        sec_alpha_1d = float(sec_info.get("day_alpha_vs_nifty", 0.0)) if sec_info else None
+        sec_alpha_1w = float(sec_info.get("week_alpha_vs_nifty", 0.0)) if sec_info else None
+        sec_is_weak = bool(sec_info and float(sec_info.get("day_alpha_vs_nifty", 0.0)) < 0 and float(sec_info.get("week_alpha_vs_nifty", 0.0)) < 0)
+
+        curr_c = float(h.get("current_price") or 0.0)
+        e21 = float(h.get("ema21") or curr_c)
+        st_dir = int(h.get("supertrend_dir", 1))
+        pat_str = str(h.get("pattern") or "")
+
+        if (not in_rs_80 and (curr_c < e21 or st_dir == -1 or "Downtrend" in pat_str)) or (sec_is_weak and curr_c < e21 and st_dir == -1):
+            rs_action = "EXIT / ROTATE OUT (RS RULE)"
+            rs_badge = "danger"
+            rs_urgency = "EXIT"
+            rs_exit_count += 1
+            rs_msg = (
+                f"O'Neil / Weinstein Exit Rule: {sym_u} is outside RS > 80 leaders and trading below 21 EMA (₹{e21:,.2f}). "
+                f"Cut laggard & rotate into Top Leading Sector RS >= 85 coiled leaders."
+            )
+        elif not in_rs_80:
+            rs_action = "CAUTION / TIGHT LEASH (NON-RS)"
+            rs_badge = "warning"
+            rs_urgency = "CAUTION"
+            rs_msg = (
+                f"Minervini Rule: {sym_u} is not in RS > 80 leaders (weaker 3M relative strength). "
+                f"Hold ONLY above 21 EMA (₹{e21:,.2f}) / Supertrend (₹{h.get('trailing_sl', 0):,.2f}); exit immediately if 21 EMA breaks."
+            )
+        elif curr_c < e21 or st_dir == -1:
+            rs_action = "WATCH 21 EMA PULLBACK / TRIM"
+            rs_badge = "warning"
+            rs_urgency = "CAUTION"
+            rs_msg = (
+                f"RS {rs_rating}/100 leader ({sec_name}) testing below 21 EMA (₹{e21:,.2f}). "
+                f"Protect capital at Hard SL / Supertrend ₹{h.get('trailing_sl', 0):,.2f}; avoid adding until it reclaims 21 EMA."
+            )
+        else:
+            alpha_txt = f" | Sector 1W Alpha {sec_alpha_1w:+.2f}%" if sec_alpha_1w is not None else ""
+            rs_action = "HOLD & TRAIL 21 EMA (RS LEADER)"
+            rs_badge = "success"
+            rs_urgency = "HOLD"
+            rs_msg = (
+                f"O'Neil / Weinstein RS Leader (RS {rs_rating}/100 in {sec_name}{alpha_txt}): "
+                f"Above 21 EMA (₹{e21:,.2f}) & Supertrend Green. Let winner run; exit only if daily close breaks 21 EMA or SL."
+            )
+
+        h["rs_exit_coach"] = {
+            "in_rs_80": in_rs_80,
+            "rs_rating": rs_rating,
+            "sector": sec_name,
+            "sector_alpha_1d": sec_alpha_1d,
+            "sector_alpha_1w": sec_alpha_1w,
+            "action": rs_action,
+            "badge": rs_badge,
+            "urgency": rs_urgency,
+            "message": rs_msg,
+        }
+
     # Risk Alerts & Pro Action Recommendations
     risk_alerts = []
     exit_now_count = 0
@@ -1546,6 +1627,15 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 "message": f"🏆 DAN ZANGER COACH ({h['symbol']} - {zc['action']}): {zc['message']}"
             })
 
+        # RS Theory Exit / Caution Alert
+        rc = h.get("rs_exit_coach")
+        if rc and rc.get("urgency") in ("EXIT", "CAUTION"):
+            risk_alerts.append({
+                "type": "danger" if rc["urgency"] == "EXIT" else "warning",
+                "symbol": h["symbol"],
+                "message": f"📊 RS THEORY ({h['symbol']} - {rc['action']}): {rc['message']}"
+            })
+
     # History Performance Stats & Annualized Rate of Return
     analyzed_history = []
     for t in history:
@@ -1601,6 +1691,7 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
             "active_positions_count": len(analyzed_holdings),
             "watchlist_count": len(analyzed_watchlist),
             "exit_now_alerts": exit_now_count,
+            "rs_exit_count": rs_exit_count,
             "target1_alerts": t1_hit_count,
             "ema21_reaching_count": sum(1 for h in analyzed_holdings if h.get("is_reaching_ema21")),
             "sma10_reaching_count": sum(1 for h in analyzed_holdings if h.get("is_reaching_sma10")),

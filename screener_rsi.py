@@ -656,7 +656,169 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
         "sectors": by_daily_rot,
     }
 
-    return qualified, industry_leaders, top_summary, sector_rotation_payload
+    rs_playbook = build_rs_playbook(qualified, sector_rotation_payload)
+    return qualified, industry_leaders, top_summary, sector_rotation_payload, rs_playbook
+
+
+def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
+    """
+    O'Neil + Weinstein + Minervini + Livermore RS Sector Rotation Playbook Screener:
+    1. Identifies Leading Sectors (positive Alpha vs Nifty + strong Breadth >= 50%) vs Lagging/Avoid Sectors.
+    2. Extracts 'ENTER NOW' Coiled Sector Leaders (RS >= 84, Supertrend Bullish, <= 12% below 52W High, not extended).
+    3. Flags 'WAIT PULLBACK' Extended Runners (+4.5%+ today or RSI > 71) with exact 50 EMA / Pullback zone.
+    4. Documents exact Portfolio Exit Rules driven by RS Theory.
+    """
+    secs = sector_rotation_payload.get("sectors") or []
+    bench = sector_rotation_payload.get("benchmark") or {}
+
+    leading_sectors = []
+    lagging_sectors = []
+    sec_meta = {}
+
+    for s in secs:
+        sec_name = s["sector"]
+        d_alpha = float(s.get("day_alpha_vs_nifty", 0.0) or 0.0)
+        w_alpha = float(s.get("week_alpha_vs_nifty", 0.0) or 0.0)
+        d_br = float(s.get("up_today_breadth_pct", 0.0) or 0.0)
+        w_br = float(s.get("up_week_breadth_pct", 0.0) or 0.0)
+        avg_rs = float(s.get("avg_rs_rating", 0.0) or 0.0)
+        is_dual = bool(d_alpha > 0 and w_alpha > 0 and d_br >= 50.0 and w_br >= 50.0)
+        is_lead = bool(is_dual or (d_alpha > 0 and d_br >= 50.0) or (w_alpha > 0 and w_br >= 50.0))
+        is_weak = bool((d_alpha < 0 and w_alpha < 0) or (d_br < 35.0 and w_br < 35.0))
+
+        pb_score = round((d_alpha * 1.5) + (w_alpha * 1.0) + (d_br * 0.08) + (w_br * 0.06) + (avg_rs * 0.25) + (8.0 if is_dual else 0.0), 1)
+        info = {
+            "sector": sec_name,
+            "total_stocks": s.get("total_stocks", 0),
+            "is_dual_confirmed": is_dual,
+            "is_leading": is_lead,
+            "is_weak": is_weak,
+            "day_alpha": d_alpha,
+            "week_alpha": w_alpha,
+            "avg_day_all": s.get("avg_day_all", 0.0),
+            "avg_week_all": s.get("avg_week_all", 0.0),
+            "up_today_breadth_pct": d_br,
+            "up_week_breadth_pct": w_br,
+            "avg_rs_rating": avg_rs,
+            "playbook_score": pb_score,
+            "daily_leader": (s.get("daily_leader") or {}).get("symbol"),
+            "next_mover": (s.get("next_mover") or {}).get("symbol"),
+        }
+        sec_meta[sec_name] = info
+        if is_lead:
+            leading_sectors.append(info)
+        elif is_weak:
+            lagging_sectors.append(info)
+
+    leading_sectors.sort(key=lambda x: (1 if x["is_dual_confirmed"] else 0, x["playbook_score"]), reverse=True)
+    lagging_sectors.sort(key=lambda x: (x["day_alpha"] + x["week_alpha"]))
+    top_sector_names = {x["sector"] for x in leading_sectors[:6]}
+
+    enter_now = []
+    wait_pullback = []
+    watch_base = []
+
+    for q in qualified:
+        sec_name = q.get("sub_industry") or q.get("sector") or "Other"
+        s_info = sec_meta.get(sec_name)
+        in_top_sector = sec_name in top_sector_names
+        if not in_top_sector:
+            continue
+
+        cmp_p = float(q.get("current_price") or 0.0)
+        if cmp_p <= 0:
+            continue
+        rs_val = int(q.get("rs_rating") or 80)
+        day_p = float(q.get("day_chg_pct") or 0.0)
+        week_p = float(q.get("week_chg_pct") or 0.0)
+        gap_52 = float(q.get("pct_from_52w_high") or 0.0)
+        rsi_v = float(q.get("rsi14") or 55.0)
+        vol_r = float(q.get("volume_ratio") or 1.0)
+        st_dir_bull = "bullish" in str(q.get("supertrend_direction") or "").lower()
+        st_val = float(q.get("supertrend") or cmp_p * 0.94)
+        ema50_v = float(q.get("main_ema") or q.get("dma50") or cmp_p * 0.95)
+        hard_sl = round(max(cmp_p * 0.94, st_val if (st_dir_bull and st_val < cmp_p) else cmp_p * 0.94), 2)
+        risk_pct = round(((cmp_p - hard_sl) / cmp_p) * 100.0, 2)
+        t1 = round(cmp_p * 1.15, 2)
+        t2 = round(cmp_p * 1.25, 2)
+
+        is_dual_sec = bool(s_info and s_info.get("is_dual_confirmed"))
+        entry_score = round(
+            rs_val
+            + (12.0 if is_dual_sec else 4.0)
+            + (8.0 if gap_52 <= 5.0 else (4.0 if gap_52 <= 10.0 else 0.0))
+            + (5.0 if st_dir_bull else -15.0)
+            + min(vol_r * 2.0, 8.0),
+            1,
+        )
+
+        card = {
+            "symbol": q["symbol"],
+            "name": q.get("name", q["symbol"]),
+            "sector": sec_name,
+            "sector_dual_confirmed": is_dual_sec,
+            "sector_alpha_1d": s_info.get("day_alpha", 0.0) if s_info else 0.0,
+            "sector_alpha_1w": s_info.get("week_alpha", 0.0) if s_info else 0.0,
+            "sector_breadth_1d": s_info.get("up_today_breadth_pct", 0.0) if s_info else 0.0,
+            "current_price": cmp_p,
+            "day_chg_pct": day_p,
+            "week_chg_pct": week_p,
+            "roc20": float(q.get("roc20") or 0.0),
+            "roc60": float(q.get("roc60") or 0.0),
+            "rs_rating": rs_val,
+            "pct_from_52w_high": gap_52,
+            "rsi14": rsi_v,
+            "volume_ratio": vol_r,
+            "supertrend": round(st_val, 2),
+            "supertrend_bullish": st_dir_bull,
+            "ema50": round(ema50_v, 2),
+            "hard_sl": hard_sl,
+            "risk_pct": risk_pct,
+            "target1": t1,
+            "target2": t2,
+            "max_chase_price": round(cmp_p * 1.03, 2),
+            "pullback_zone": round(ema50_v if ema50_v < cmp_p else cmp_p * 0.96, 2),
+            "playbook_score": entry_score,
+            "roce": (q.get("fundamentals") or {}).get("roce", 0.0),
+        }
+
+        if st_dir_bull and rs_val >= 84 and (day_p > 4.5 or rsi_v > 71.0):
+            card["playbook_bucket"] = "WAIT_PULLBACK"
+            card["playbook_action"] = "WAIT FOR 21 EMA PULLBACK (EXTENDED)"
+            card["playbook_reason"] = f"Already extended (+{day_p}% 1D, RSI {rsi_v}) in leading {sec_name}. Avoid chasing tops — stalk pullback toward ₹{card['pullback_zone']:,.1f}."
+            wait_pullback.append(card)
+        elif st_dir_bull and rs_val >= 84 and gap_52 <= 12.0 and -1.5 <= day_p <= 4.5 and rsi_v <= 71.0:
+            card["playbook_bucket"] = "ENTER_NOW"
+            card["playbook_action"] = "ENTER NOW — COILED SECTOR LEADER"
+            card["playbook_reason"] = (
+                f"Meets all RS Masters criteria: RS {rs_val}/100 inside {'Dual-Alpha ' if is_dual_sec else ''}leading {sec_name} "
+                f"(within {gap_52}% of 52W High, controlled {day_p:+.1f}% move, Supertrend Bullish)."
+            )
+            enter_now.append(card)
+        elif rs_val >= 80:
+            card["playbook_bucket"] = "WATCH"
+            card["playbook_action"] = "WATCHLIST / BUILDING BASE"
+            card["playbook_reason"] = f"RS {rs_val}/100 in leading {sec_name}; wait for clean trigger above Supertrend / 52W high coil."
+            watch_base.append(card)
+
+    enter_now.sort(key=lambda x: (1 if x["sector_dual_confirmed"] else 0, x["rs_rating"], -x["pct_from_52w_high"], x["volume_ratio"]), reverse=True)
+    wait_pullback.sort(key=lambda x: (x["rs_rating"], x["day_chg_pct"]), reverse=True)
+    watch_base.sort(key=lambda x: (x["rs_rating"], -x["pct_from_52w_high"]), reverse=True)
+
+    return {
+        "benchmark": bench,
+        "leading_sectors": leading_sectors[:6],
+        "lagging_sectors": lagging_sectors[:5],
+        "enter_now": enter_now,
+        "wait_pullback": wait_pullback,
+        "watch_base": watch_base[:25],
+        "rules": [
+            "1. Sector First (O'Neil & Weinstein): Trade ONLY top Leading Sectors with positive Alpha vs Nifty & >= 50% breadth.",
+            "2. Enter Coiled RS >= 84 Leaders (Minervini): Buy within 12% of 52W High when Supertrend is Bullish & 1D move isn't >+4.5% extended.",
+            "3. Never Chase Extended Spikes (Livermore/Darvas): Put +5% runners / RSI > 71 on Wait-for-21-EMA-Pullback alert.",
+            "4. Cut Weeds, Trail Flowers: Exit Portfolio holdings if NOT in RS > 80 AND broken below 21 EMA / Supertrend Red.",
+        ],
+    }
 
 
 MIN_RS_AVG_VOLUME = 100000  # Minimum 100k average daily shares traded (20-day SMA)
@@ -679,6 +841,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
                         cached_data.get("signals")
                         and cached_data.get("industry_leaders")
                         and cached_data.get("sector_rotation")
+                        and cached_data.get("rs_playbook")
                         and cached_data.get("strategy") == "Relative Strength > 80"
                         and cached_data.get("min_avg_volume") == MIN_RS_AVG_VOLUME
                     ):
@@ -703,7 +866,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
                     r["confidence_label"] = "RS > 80 LEADER" if r.get("confidence_score", 0) >= 6 else "RS > 80 + GROWTH"
                     qualified.append(r)
 
-    qualified, industry_leaders, top_blooming, sector_rotation = enrich_rs_metrics_and_industries(qualified)
+    qualified, industry_leaders, top_blooming, sector_rotation, rs_playbook = enrich_rs_metrics_and_industries(qualified)
     qualified.sort(key=lambda x: (float(x.get("rs_rating", 81)), float(x.get("rs_composite", 0.0))), reverse=True)
     t_elapsed = round(time.time() - t_start, 2)
 
@@ -727,6 +890,7 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
         "industry_leaders": industry_leaders,
         "top_blooming_industry": top_blooming,
         "sector_rotation": sector_rotation,
+        "rs_playbook": rs_playbook,
         "signals": qualified,
         "summary": {
             "total_candidates_passed_all": len(qualified),
