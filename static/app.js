@@ -14,6 +14,10 @@ const state = {
     rsPlaybook: null,
     rsPlaybookSector: 'ALL',
     rsPlaybookBucket: 'ALL',
+    rsPlaybookPortfolioId: null,   // null = follow portfolioState.activePortfolioId, 'ALL' = all portfolios, or specific portfolio_id
+    rsPlaybookPortfolioCache: {},  // { [portfolio_id]: apiResponse }
+    rsPlaybookPortfolioLoading: false,
+    rsPlaybookPortfoliosListLoading: false,
     rotationWindow: 'daily',     // 'daily' | 'weekly' | 'both'
     rotationSortBy: 'score',     // 'score' | 'breadth' | 'move' | 'alpha'
     rotationGainersOnly: true,
@@ -1036,25 +1040,105 @@ function renderRsPlaybookScreener() {
     const enterList = filterRows(enterAll);
     const pullbackList = filterRows(pullbackAll);
 
-    // Trigger background portfolio fetch if portfolioState hasn't loaded yet so Portfolio RS Exits show live
-    if (!portfolioState.data && !portfolioState.loadingPortfolioAudit) {
-        portfolioState.loadingPortfolioAudit = true;
-        const pid = portfolioState.activePortfolioId || 'default';
-        fetch(`/api/portfolio?portfolio_id=${encodeURIComponent(pid)}&refresh=false`)
-            .then(r => r.json())
-            .then(d => {
-                portfolioState.data = d;
-                portfolioState.loadingPortfolioAudit = false;
+    // Ensure all portfolios list is loaded so user can select any portfolio inside RS Playbook
+    const allPorts = portfolioState.allPortfolios || [];
+    if (allPorts.length === 0 && !state.rsPlaybookPortfoliosListLoading) {
+        state.rsPlaybookPortfoliosListLoading = true;
+        fetchPortfoliosList()
+            .then(() => {
+                state.rsPlaybookPortfoliosListLoading = false;
                 if (state.mode === 'rsi' && state.activeTab === 'rs_playbook') {
                     renderRsPlaybookScreener();
                 }
             })
-            .catch(() => { portfolioState.loadingPortfolioAudit = false; });
+            .catch(() => { state.rsPlaybookPortfoliosListLoading = false; });
     }
 
-    const portData = portfolioState.data || null;
-    const portHoldings = portData ? (portData.holdings || []) : [];
-    const portName = portData ? (portData.portfolio_name || 'Active Portfolio') : 'Active Portfolio';
+    // Resolve which portfolio is selected inside RS Playbook
+    let selectedPid = state.rsPlaybookPortfolioId;
+    if (!selectedPid || (selectedPid !== 'ALL' && allPorts.length > 0 && !allPorts.some(p => p.id === selectedPid))) {
+        selectedPid = portfolioState.activePortfolioId || (allPorts[0] && allPorts[0].id) || 'default';
+    }
+
+    // Fetch missing portfolio data in background (supports single portfolio OR 'ALL')
+    if (selectedPid === 'ALL') {
+        const missing = allPorts.filter(p => !state.rsPlaybookPortfolioCache[p.id]);
+        if (missing.length > 0 && !state.rsPlaybookPortfolioLoading) {
+            state.rsPlaybookPortfolioLoading = true;
+            Promise.all(
+                missing.map(p =>
+                    fetch(`/api/portfolio?portfolio_id=${encodeURIComponent(p.id)}&refresh=false`)
+                        .then(r => r.json())
+                        .then(d => ({ pid: p.id, data: d }))
+                        .catch(() => ({ pid: p.id, data: null }))
+                )
+            ).then(results => {
+                results.forEach(({ pid, data }) => {
+                    if (data && data.status === 'success') {
+                        state.rsPlaybookPortfolioCache[pid] = data;
+                    }
+                });
+                state.rsPlaybookPortfolioLoading = false;
+                if (state.mode === 'rsi' && state.activeTab === 'rs_playbook') {
+                    renderRsPlaybookScreener();
+                }
+            }).catch(() => { state.rsPlaybookPortfolioLoading = false; });
+        }
+    } else if (!state.rsPlaybookPortfolioCache[selectedPid] && !state.rsPlaybookPortfolioLoading) {
+        state.rsPlaybookPortfolioLoading = true;
+        fetch(`/api/portfolio?portfolio_id=${encodeURIComponent(selectedPid)}&refresh=false`)
+            .then(r => r.json())
+            .then(d => {
+                if (d && d.status === 'success') {
+                    state.rsPlaybookPortfolioCache[selectedPid] = d;
+                    if (selectedPid === portfolioState.activePortfolioId) {
+                        portfolioState.data = d;
+                    }
+                }
+                state.rsPlaybookPortfolioLoading = false;
+                if (state.mode === 'rsi' && state.activeTab === 'rs_playbook') {
+                    renderRsPlaybookScreener();
+                }
+            })
+            .catch(() => { state.rsPlaybookPortfolioLoading = false; });
+    }
+
+    let portHoldings = [];
+    let portName = 'Active Portfolio';
+    if (selectedPid === 'ALL') {
+        portName = 'All Portfolios';
+        allPorts.forEach(p => {
+            const pd = state.rsPlaybookPortfolioCache[p.id];
+            if (pd && Array.isArray(pd.holdings)) {
+                pd.holdings.forEach(h => {
+                    portHoldings.push({
+                        ...h,
+                        _portfolio_id: p.id,
+                        _portfolio_name: pd.portfolio_name || p.name || p.id,
+                    });
+                });
+            }
+        });
+    } else {
+        const pd = state.rsPlaybookPortfolioCache[selectedPid] || (selectedPid === portfolioState.activePortfolioId && portfolioState.holdings && portfolioState.holdings.length ? {
+            portfolio_name: portfolioState.activePortfolioName,
+            holdings: portfolioState.holdings,
+        } : null);
+        const meta = allPorts.find(p => p.id === selectedPid);
+        portName = (pd && pd.portfolio_name) || (meta && meta.name) || 'Active Portfolio';
+        if (pd && Array.isArray(pd.holdings)) {
+            portHoldings = pd.holdings.map(h => ({
+                ...h,
+                _portfolio_id: selectedPid,
+                _portfolio_name: portName,
+            }));
+        }
+    }
+
+    const totalHoldingsAll = allPorts.reduce((sum, p) => sum + Number(p.holdings_count || 0), 0);
+    const saveTargetPid = selectedPid === 'ALL' ? (portfolioState.activePortfolioId || (allPorts[0] && allPorts[0].id) || 'default') : selectedPid;
+    const saveTargetMeta = allPorts.find(p => p.id === saveTargetPid);
+    const saveTargetName = (saveTargetMeta && saveTargetMeta.name) || portfolioState.activePortfolioName || 'Active Portfolio';
     const rsExits = portHoldings.filter(h => h.rs_exit_coach && h.rs_exit_coach.urgency === 'EXIT');
     const rsCautions = portHoldings.filter(h => h.rs_exit_coach && h.rs_exit_coach.urgency === 'CAUTION');
 
@@ -1070,7 +1154,7 @@ function renderRsPlaybookScreener() {
                     <span>&bull;</span>
                     <span><i class="fa-solid fa-clock text-amber"></i> <strong>Wait Pullback (Extended):</strong> <strong class="text-amber">${pullbackAll.length}</strong></span>
                     <span>&bull;</span>
-                    <span><i class="fa-solid fa-triangle-exclamation text-red"></i> <strong>Portfolio RS Exits:</strong> <strong class="text-red">${rsExits.length}</strong> Exit / <strong class="text-amber">${rsCautions.length}</strong> Caution</span>
+                    <span><i class="fa-solid fa-triangle-exclamation text-red"></i> <strong>${escHtml(portName)} RS Exits:</strong> <strong class="text-red">${rsExits.length}</strong> Exit / <strong class="text-amber">${rsCautions.length}</strong> Caution</span>
                 </div>
                 <div style="font-size:0.74rem; color:var(--text-muted);">O'Neil &bull; Weinstein &bull; Minervini &bull; Livermore RS Playbook</div>
             </div>
@@ -1118,7 +1202,7 @@ function renderRsPlaybookScreener() {
 
         <!-- Step 2: Live Portfolio RS Exit & Hold Rules Audit -->
         <div class="vivek-section-card psu-card" style="margin-bottom:1.25rem;">
-            <div class="vivek-section-header psu">
+            <div class="vivek-section-header psu" style="flex-wrap:wrap; gap:0.75rem;">
                 <div class="vivek-section-title-wrap">
                     <i class="fa-solid fa-shield-halved text-amber" style="font-size:1.1rem;"></i>
                     <div>
@@ -1126,16 +1210,46 @@ function renderRsPlaybookScreener() {
                         <div style="font-size:0.75rem; color:var(--text-secondary);">Checks each holding against RS &gt; 80, Sector Alpha, 21 EMA &amp; Supertrend so you know what to Hold vs Exit/Rotate</div>
                     </div>
                 </div>
-                <button class="btn btn-secondary btn-xs" id="btn-rspb-goto-portfolio"><i class="fa-solid fa-briefcase"></i> Open Portfolio Tab</button>
+                <div class="rs-port-actions-wrap">
+                    <select id="rspb-portfolio-select" class="sort-select rs-port-select" title="Select Portfolio for RS Exit Audit">
+                        <option value="ALL" ${selectedPid === 'ALL' ? 'selected' : ''}>All Portfolios (${totalHoldingsAll})</option>
+                        ${allPorts.map(p => `<option value="${escHtml(p.id)}" ${selectedPid === p.id ? 'selected' : ''}>${escHtml(p.name)} (${p.holdings_count || 0})</option>`).join('')}
+                    </select>
+                    <button class="btn btn-secondary btn-xs" id="btn-rspb-refresh-port" ${state.rsPlaybookPortfolioLoading ? 'disabled' : ''} title="Refresh Live Quotes &amp; RS Exit Audit">
+                        <i class="fa-solid fa-rotate ${state.rsPlaybookPortfolioLoading ? 'fa-spin' : ''}"></i> Refresh Audit
+                    </button>
+                    <button class="btn btn-secondary btn-xs" id="btn-rspb-goto-portfolio"><i class="fa-solid fa-briefcase"></i> Open Portfolio Tab</button>
+                </div>
             </div>
-            ${portHoldings.length === 0 ? `
-                <div style="padding:1rem; text-align:center; color:var(--text-muted); font-size:0.84rem;">No active holdings loaded in ${escHtml(portName)}.</div>
+            ${allPorts.length > 0 ? `
+                <div class="rs-port-selector-bar">
+                    <span class="rs-port-selector-label"><i class="fa-solid fa-briefcase text-gold"></i> Select Portfolio:</span>
+                    <button type="button" class="p-tab-pill rs-port-pill ${selectedPid === 'ALL' ? 'active' : ''}" data-rspb-pid="ALL">
+                        <i class="fa-solid fa-layer-group"></i>
+                        <span>All Portfolios</span>
+                        <span class="p-tab-badge">${totalHoldingsAll}</span>
+                    </button>
+                    ${allPorts.map(p => `
+                        <button type="button" class="p-tab-pill rs-port-pill ${selectedPid === p.id ? 'active' : ''}" data-rspb-pid="${escHtml(p.id)}">
+                            <i class="fa-solid fa-briefcase"></i>
+                            <span>${escHtml(p.name)}</span>
+                            <span class="p-tab-badge">${p.holdings_count || 0}</span>
+                        </button>
+                    `).join('')}
+                    <span class="rs-port-bookmark-note"><i class="fa-solid fa-bookmark text-gold"></i> Watchlist adds to: <strong>${escHtml(saveTargetName)}</strong></span>
+                </div>
+            ` : ''}
+            ${state.rsPlaybookPortfolioLoading && portHoldings.length === 0 ? `
+                <div style="padding:1.1rem; text-align:center; color:var(--text-secondary); font-size:0.84rem;"><i class="fa-solid fa-spinner fa-spin text-cyan"></i> Loading RS Exit Audit for ${escHtml(portName)}...</div>
+            ` : portHoldings.length === 0 ? `
+                <div style="padding:1rem; text-align:center; color:var(--text-muted); font-size:0.84rem;">No active holdings found in ${escHtml(portName)}. Select another portfolio pill above or add holdings in the Portfolio tab.</div>
             ` : `
                 <div class="rs-ind-table-wrap">
                     <table class="rs-ind-table">
                         <thead>
                             <tr>
                                 <th>Stock</th>
+                                ${selectedPid === 'ALL' ? '<th>Portfolio</th>' : ''}
                                 <th>CMP vs 21 EMA</th>
                                 <th>RS Status</th>
                                 <th>Supertrend</th>
@@ -1150,6 +1264,7 @@ function renderRsPlaybookScreener() {
                                 return `
                                 <tr class="${rc.urgency === 'EXIT' ? 'row-danger-tint' : ''}">
                                     <td><strong>${escHtml(h.symbol)}</strong><small class="rs-row-name">${escHtml(rc.sector || h.sector || '')}</small></td>
+                                    ${selectedPid === 'ALL' ? `<td><span class="badge badge-cyan" style="font-size:0.66rem;">${escHtml(h._portfolio_name || '')}</span></td>` : ''}
                                     <td>₹${Number(h.current_price || 0).toLocaleString('en-IN')} <small class="rs-row-name">21 EMA ₹${Number(h.ema21 || 0).toLocaleString('en-IN')} (<strong class="${(h.dist_from_ema21_pct || 0) >= 0 ? 'text-green' : 'text-red'}">${(h.dist_from_ema21_pct || 0) >= 0 ? '+' : ''}${h.dist_from_ema21_pct || 0}%</strong>)</small></td>
                                     <td>${rc.in_rs_80 ? `<span class="badge badge-success" style="font-size:0.68rem;">RS ${rc.rs_rating}/100</span>` : `<span class="badge badge-neutral" style="font-size:0.68rem;">Outside RS &gt; 80</span>`}</td>
                                     <td><span class="${h.supertrend_dir === 1 ? 'text-green' : 'text-red'}" style="font-weight:700; font-size:0.76rem;">${h.supertrend_dir === 1 ? 'Bullish' : 'SELL'} (₹${h.trailing_sl})</span></td>
@@ -1227,7 +1342,7 @@ function renderRsPlaybookScreener() {
                                     <td style="white-space:nowrap;">
                                         <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(st.symbol)}" title="Inspect Chart"><i class="fa-solid fa-chart-line"></i></button>
                                         <button class="btn btn-primary btn-xs btn-calc" data-symbol="${escHtml(st.symbol)}" data-price="${st.current_price}" data-sl="${st.hard_sl}" data-t1="${st.target1}" title="Size Position"><i class="fa-solid fa-calculator"></i></button>
-                                        <button class="btn btn-gold btn-xs btn-rspb-watch" data-symbol="${escHtml(st.symbol)}" data-price="${isPullback ? st.pullback_zone : st.current_price}" data-sl="${st.hard_sl}" data-t1="${st.target1}" data-t2="${st.target2}" data-sector="${escHtml(st.sector)}" data-rs="${st.rs_rating}" title="Add to Active Portfolio Watchlist"><i class="fa-solid fa-bookmark"></i></button>
+                                        <button class="btn btn-gold btn-xs btn-rspb-watch" data-symbol="${escHtml(st.symbol)}" data-price="${isPullback ? st.pullback_zone : st.current_price}" data-sl="${st.hard_sl}" data-t1="${st.target1}" data-t2="${st.target2}" data-sector="${escHtml(st.sector)}" data-rs="${st.rs_rating}" title="Add to ${escHtml(saveTargetName)} Watchlist"><i class="fa-solid fa-bookmark"></i></button>
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1287,9 +1402,73 @@ function renderRsPlaybookScreener() {
         });
     });
 
+    const selectPort = (newPid) => {
+        if (!newPid) return;
+        state.rsPlaybookPortfolioId = newPid;
+        if (newPid !== 'ALL' && newPid !== portfolioState.activePortfolioId) {
+            fetch('/api/portfolios/switch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ portfolio_id: newPid }),
+            }).then(r => r.json()).then(res => {
+                if (res.success) {
+                    portfolioState.activePortfolioId = res.active_portfolio_id;
+                    portfolioState.activePortfolioName = res.name;
+                    if (typeof renderPortfolioTabs === 'function') renderPortfolioTabs();
+                }
+            }).catch(() => {});
+        }
+        renderRsPlaybookScreener();
+    };
+
+    el.signalsContainer.querySelectorAll('[data-rspb-pid]').forEach(btn => {
+        btn.addEventListener('click', () => selectPort(btn.dataset.rspbPid));
+    });
+
+    const portSelect = document.getElementById('rspb-portfolio-select');
+    if (portSelect) {
+        portSelect.addEventListener('change', () => selectPort(portSelect.value));
+    }
+
+    const refreshPortBtn = document.getElementById('btn-rspb-refresh-port');
+    if (refreshPortBtn) {
+        refreshPortBtn.addEventListener('click', async () => {
+            if (state.rsPlaybookPortfolioLoading) return;
+            state.rsPlaybookPortfolioLoading = true;
+            renderRsPlaybookScreener();
+            try {
+                const targets = selectedPid === 'ALL' ? allPorts.map(p => p.id) : [selectedPid];
+                const results = await Promise.all(
+                    targets.map(pid =>
+                        fetch(`/api/portfolio?portfolio_id=${encodeURIComponent(pid)}&refresh=true`)
+                            .then(r => r.json())
+                            .then(d => ({ pid, data: d }))
+                            .catch(() => ({ pid, data: null }))
+                    )
+                );
+                results.forEach(({ pid, data }) => {
+                    if (data && data.status === 'success') {
+                        state.rsPlaybookPortfolioCache[pid] = data;
+                    }
+                });
+                if (typeof showNotification === 'function') {
+                    showNotification(`Refreshed live RS Exit Audit for ${portName}`, 'success');
+                }
+            } finally {
+                state.rsPlaybookPortfolioLoading = false;
+                if (state.mode === 'rsi' && state.activeTab === 'rs_playbook') {
+                    renderRsPlaybookScreener();
+                }
+            }
+        });
+    }
+
     const goPort = document.getElementById('btn-rspb-goto-portfolio');
     if (goPort) {
-        goPort.addEventListener('click', () => {
+        goPort.addEventListener('click', async () => {
+            if (selectedPid !== 'ALL' && selectedPid !== portfolioState.activePortfolioId) {
+                await switchActivePortfolio(selectedPid);
+            }
             if (typeof setMode === 'function') setMode('portfolio');
         });
     }
@@ -1311,7 +1490,7 @@ function renderRsPlaybookScreener() {
     el.signalsContainer.querySelectorAll('.btn-rspb-watch').forEach(btn => {
         btn.addEventListener('click', async () => {
             const d = btn.dataset;
-            const pid = portfolioState.activePortfolioId || 'default';
+            const pid = saveTargetPid || portfolioState.activePortfolioId || 'default';
             btn.disabled = true;
             try {
                 const resp = await fetch('/api/portfolio/item', {
@@ -1330,8 +1509,9 @@ function renderRsPlaybookScreener() {
                     }),
                 });
                 const res = await resp.json();
+                delete state.rsPlaybookPortfolioCache[pid];
                 if (typeof showNotification === 'function') {
-                    showNotification(res.message || res.error || `${d.symbol} added to Watchlist`, res.success ? 'success' : 'warning');
+                    showNotification(res.message || res.error || `${d.symbol} added to ${saveTargetName} Watchlist`, res.success ? 'success' : 'warning');
                 }
             } catch (e) {
                 if (typeof showNotification === 'function') showNotification('Failed to add to Watchlist', 'danger');
@@ -1725,341 +1905,6 @@ function renderSectorRotation() {
             const sym = btn.dataset.symbol;
             const match = state.signals.find(x => x.symbol === sym) || sym;
             openChartModal(match);
-        });
-    });
-}
-
-// Render RS Playbook Screener (O'Neil + Weinstein + Minervini Enter/Pullback + Portfolio Exit Coach)
-function renderRsPlaybookScreener() {
-    const pb = state.rsPlaybook || {};
-    const bench = pb.benchmark || {};
-    const leadingSecs = pb.leading_sectors || [];
-    const laggingSecs = pb.lagging_sectors || [];
-    const enterAll = pb.enter_now || [];
-    const pullbackAll = pb.wait_pullback || [];
-    const rules = pb.rules || [];
-    el.emptyState.classList.add('hidden');
-
-    const filterRows = (rows) => {
-        let out = [...rows];
-        if (state.rsPlaybookSector && state.rsPlaybookSector !== 'ALL') {
-            out = out.filter(x => x.sector === state.rsPlaybookSector);
-        }
-        if (state.searchQuery) {
-            out = out.filter(x =>
-                (x.symbol || '').toLowerCase().includes(state.searchQuery) ||
-                (x.name || '').toLowerCase().includes(state.searchQuery) ||
-                (x.sector || '').toLowerCase().includes(state.searchQuery)
-            );
-        }
-        return out;
-    };
-
-    const enterList = filterRows(enterAll);
-    const pullbackList = filterRows(pullbackAll);
-
-    // Trigger background portfolio fetch if portfolioState hasn't loaded yet so Portfolio RS Exits show live
-    if (!portfolioState.data && !portfolioState.loadingPortfolioAudit) {
-        portfolioState.loadingPortfolioAudit = true;
-        const pid = portfolioState.activePortfolioId || 'default';
-        fetch(`/api/portfolio?portfolio_id=${encodeURIComponent(pid)}&refresh=false`)
-            .then(r => r.json())
-            .then(d => {
-                portfolioState.data = d;
-                portfolioState.loadingPortfolioAudit = false;
-                if (state.mode === 'rsi' && state.activeTab === 'rs_playbook') {
-                    renderRsPlaybookScreener();
-                }
-            })
-            .catch(() => { portfolioState.loadingPortfolioAudit = false; });
-    }
-
-    const portData = portfolioState.data || null;
-    const portHoldings = portData ? (portData.holdings || []) : [];
-    const portName = portData ? (portData.portfolio_name || 'Active Portfolio') : 'Active Portfolio';
-    const rsExits = portHoldings.filter(h => h.rs_exit_coach && h.rs_exit_coach.urgency === 'EXIT');
-    const rsCautions = portHoldings.filter(h => h.rs_exit_coach && h.rs_exit_coach.urgency === 'CAUTION');
-
-    let html = `
-        <div class="zanger-top-suite">
-            <div class="rs-rot-benchbar">
-                <div class="rs-rot-bench-items">
-                    <span><i class="fa-solid fa-chess-queen text-gold"></i> <strong>Nifty 1D:</strong> <strong class="${(bench.nifty_1d || 0) >= 0 ? 'text-green' : 'text-red'}">${(bench.nifty_1d || 0) >= 0 ? '+' : ''}${bench.nifty_1d || 0}%</strong></span>
-                    <span>&bull;</span>
-                    <span><strong>Nifty 1W:</strong> <strong class="${(bench.nifty_1w || 0) >= 0 ? 'text-green' : 'text-red'}">${(bench.nifty_1w || 0) >= 0 ? '+' : ''}${bench.nifty_1w || 0}%</strong></span>
-                    <span>&bull;</span>
-                    <span><i class="fa-solid fa-bolt text-green"></i> <strong>Enter Now (Coiled Leaders):</strong> <strong class="text-green">${enterAll.length}</strong></span>
-                    <span>&bull;</span>
-                    <span><i class="fa-solid fa-clock text-amber"></i> <strong>Wait Pullback (Extended):</strong> <strong class="text-amber">${pullbackAll.length}</strong></span>
-                    <span>&bull;</span>
-                    <span><i class="fa-solid fa-triangle-exclamation text-red"></i> <strong>Portfolio RS Exits:</strong> <strong class="text-red">${rsExits.length}</strong> Exit / <strong class="text-amber">${rsCautions.length}</strong> Caution</span>
-                </div>
-                <div style="font-size:0.74rem; color:var(--text-muted);">O'Neil &bull; Weinstein &bull; Minervini &bull; Livermore RS Playbook</div>
-            </div>
-
-            <div class="rs-playbook-rules-grid">
-                ${rules.map(r => `<div class="rs-rule-mini-card">${escHtml(r)}</div>`).join('')}
-            </div>
-
-            <div class="vivek-filter-bar" style="margin-bottom:0.5rem;">
-                <div class="vivek-pill-group">
-                    <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted);"><i class="fa-solid fa-filter"></i> Filter List:</span>
-                    <button class="pill ${state.rsPlaybookBucket === 'ALL' ? 'active' : ''}" data-rspb="ALL">All (${enterList.length + pullbackList.length})</button>
-                    <button class="pill pill-12q ${state.rsPlaybookBucket === 'ENTER' ? 'active' : ''}" data-rspb="ENTER"><i class="fa-solid fa-bolt"></i> Enter Now Only (${enterList.length})</button>
-                    <button class="pill ${state.rsPlaybookBucket === 'PULLBACK' ? 'active' : ''}" data-rspb="PULLBACK"><i class="fa-solid fa-clock"></i> Wait 21 EMA Pullback (${pullbackList.length})</button>
-                </div>
-                ${state.rsPlaybookSector !== 'ALL' ? `<button class="btn btn-secondary btn-xs" id="btn-rspb-clear-sec">Clear Sector: ${escHtml(state.rsPlaybookSector)} &times;</button>` : ''}
-            </div>
-        </div>
-
-        <!-- Step 1: Top Leading Sectors vs Avoid Sectors -->
-        <div style="margin-bottom:1.1rem;">
-            <div style="font-size:0.86rem; font-weight:800; color:#fff; margin-bottom:0.55rem; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.4rem;">
-                <span><i class="fa-solid fa-fire text-green"></i> Step 1 — Leading Sectors Receiving Institutional Money (Click a Sector to Filter)</span>
-                ${laggingSecs.length ? `<small style="color:#f87171;">Avoid Lagging: ${laggingSecs.map(l => escHtml(l.sector) + ' (' + (l.week_alpha >= 0 ? '+' : '') + l.week_alpha + '% 1W Alpha)').join(' &bull; ')}</small>` : ''}
-            </div>
-            <div class="rs-sector-pills-wrap">
-                ${leadingSecs.map(sec => `
-                    <div class="rs-sector-box ${state.rsPlaybookSector === sec.sector ? 'selected' : ''}" data-rssec="${escHtml(sec.sector)}">
-                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; margin-bottom:0.3rem;">
-                            <strong style="font-size:0.84rem; color:#fff;">${escHtml(sec.sector)}</strong>
-                            <span class="badge ${sec.is_dual_confirmed ? 'badge-success' : 'badge-cyan'}" style="font-size:0.62rem;">${sec.is_dual_confirmed ? 'DUAL 1D+1W' : 'LEADING'}</span>
-                        </div>
-                        <div style="font-size:0.74rem; color:var(--text-secondary); display:flex; flex-wrap:wrap; gap:0.5rem;">
-                            <span>1D Alpha: <strong class="text-green">+${sec.day_alpha}%</strong> (${sec.up_today_breadth_pct}% up)</span>
-                            <span>1W Alpha: <strong class="${sec.week_alpha >= 0 ? 'text-green' : 'text-amber'}">${sec.week_alpha >= 0 ? '+' : ''}${sec.week_alpha}%</strong></span>
-                        </div>
-                        <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem;">
-                            Leader: <strong class="text-cyan">${escHtml(sec.daily_leader || '--')}</strong>
-                            ${sec.next_mover ? ` &bull; Coiled: <strong class="text-gold">${escHtml(sec.next_mover)}</strong>` : ''}
-                        </div>
-                    </div>
-                `).join('')}
-            </div>
-        </div>
-
-        <!-- Step 2: Live Portfolio RS Exit & Hold Rules Audit -->
-        <div class="vivek-section-card psu-card" style="margin-bottom:1.25rem;">
-            <div class="vivek-section-header psu">
-                <div class="vivek-section-title-wrap">
-                    <i class="fa-solid fa-shield-halved text-amber" style="font-size:1.1rem;"></i>
-                    <div>
-                        <h3 class="vivek-section-title">Step 2 — Portfolio RS Exit &amp; Hold Rules (${escHtml(portName)} &bull; ${portHoldings.length} Holdings)</h3>
-                        <div style="font-size:0.75rem; color:var(--text-secondary);">Checks each holding against RS &gt; 80, Sector Alpha, 21 EMA &amp; Supertrend so you know what to Hold vs Exit/Rotate</div>
-                    </div>
-                </div>
-                <button class="btn btn-secondary btn-xs" id="btn-rspb-goto-portfolio"><i class="fa-solid fa-briefcase"></i> Open Portfolio Tab</button>
-            </div>
-            ${portHoldings.length === 0 ? `
-                <div style="padding:1rem; text-align:center; color:var(--text-muted); font-size:0.84rem;">No active holdings loaded in ${escHtml(portName)}.</div>
-            ` : `
-                <div class="rs-ind-table-wrap">
-                    <table class="rs-ind-table">
-                        <thead>
-                            <tr>
-                                <th>Stock</th>
-                                <th>CMP vs 21 EMA</th>
-                                <th>RS Status</th>
-                                <th>Supertrend</th>
-                                <th>RS Theory Verdict</th>
-                                <th>Action Guidance</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${portHoldings.map(h => {
-                                const rc = h.rs_exit_coach || {};
-                                const badgeCls = rc.badge === 'danger' ? 'badge-danger' : (rc.badge === 'warning' ? 'badge-warning' : 'badge-success');
-                                return `
-                                <tr class="${rc.urgency === 'EXIT' ? 'row-danger-tint' : ''}">
-                                    <td><strong>${escHtml(h.symbol)}</strong><small class="rs-row-name">${escHtml(rc.sector || h.sector || '')}</small></td>
-                                    <td>₹${Number(h.current_price || 0).toLocaleString('en-IN')} <small class="rs-row-name">21 EMA ₹${Number(h.ema21 || 0).toLocaleString('en-IN')} (<strong class="${(h.dist_from_ema21_pct || 0) >= 0 ? 'text-green' : 'text-red'}">${(h.dist_from_ema21_pct || 0) >= 0 ? '+' : ''}${h.dist_from_ema21_pct || 0}%</strong>)</small></td>
-                                    <td>${rc.in_rs_80 ? `<span class="badge badge-success" style="font-size:0.68rem;">RS ${rc.rs_rating}/100</span>` : `<span class="badge badge-neutral" style="font-size:0.68rem;">Outside RS &gt; 80</span>`}</td>
-                                    <td><span class="${h.supertrend_dir === 1 ? 'text-green' : 'text-red'}" style="font-weight:700; font-size:0.76rem;">${h.supertrend_dir === 1 ? 'Bullish' : 'SELL'} (₹${h.trailing_sl})</span></td>
-                                    <td><span class="badge ${badgeCls}" style="font-size:0.68rem;">${escHtml(rc.action || 'HOLD')}</span></td>
-                                    <td style="font-size:0.74rem; color:var(--text-secondary); max-width:340px; white-space:normal;">${escHtml(rc.message || '')}</td>
-                                </tr>
-                                `;
-                            }).join('')}
-                        </tbody>
-                    </table>
-                </div>
-            `}
-        </div>
-    `;
-
-    const renderPlaybookTable = (title, subtitle, clsCard, clsHdr, iconHtml, rows, isPullback) => `
-        <div class="vivek-section-card ${clsCard}" style="margin-bottom:1.15rem;">
-            <div class="vivek-section-header ${clsHdr}">
-                <div class="vivek-section-title-wrap">
-                    ${iconHtml}
-                    <div>
-                        <h3 class="vivek-section-title">${escHtml(title)} (${rows.length})</h3>
-                        <div style="font-size:0.75rem; color:var(--text-secondary);">${escHtml(subtitle)}</div>
-                    </div>
-                </div>
-            </div>
-            ${rows.length === 0 ? `
-                <div style="padding:1.2rem; text-align:center; color:var(--text-muted); font-size:0.84rem;">No stocks in this bucket match active filters.</div>
-            ` : `
-                <div class="rs-ind-table-wrap">
-                    <table class="rs-ind-table">
-                        <thead>
-                            <tr>
-                                <th>#</th>
-                                <th>Stock &amp; Leading Sector</th>
-                                <th>RS</th>
-                                <th>CMP (₹)</th>
-                                <th>1D / 1W %</th>
-                                <th>52W Gap</th>
-                                <th>RSI / Vol</th>
-                                <th>${isPullback ? 'Wait Pullback Zone' : 'Entry / Hard SL (-6%)'}</th>
-                                <th>T1 (+15%) / T2 (+25%)</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${rows.map((st, i) => `
-                                <tr class="${!isPullback ? 'vivek-row-12q' : ''}">
-                                    <td><strong>${i + 1}</strong></td>
-                                    <td>
-                                        <strong>${escHtml(st.symbol)}</strong>
-                                        <small class="rs-row-name">${escHtml(st.name)} &bull; <span class="text-cyan">${escHtml(st.sector)}</span> ${st.sector_dual_confirmed ? '<span class="badge badge-success" style="font-size:0.58rem;">DUAL</span>' : ''}</small>
-                                    </td>
-                                    <td><span class="badge badge-success" style="font-size:0.7rem;">${st.rs_rating}</span></td>
-                                    <td>₹${Number(st.current_price || 0).toLocaleString('en-IN')}</td>
-                                    <td style="white-space:nowrap;">
-                                        <span class="${st.day_chg_pct >= 0 ? 'text-green' : 'text-red'}"><strong>${st.day_chg_pct >= 0 ? '+' : ''}${st.day_chg_pct}%</strong></span>
-                                        <small class="rs-row-name">1W: <strong class="${st.week_chg_pct >= 0 ? 'text-green' : 'text-red'}">${st.week_chg_pct >= 0 ? '+' : ''}${st.week_chg_pct}%</strong></small>
-                                    </td>
-                                    <td>-${st.pct_from_52w_high}%</td>
-                                    <td style="font-size:0.75rem;">
-                                        <div>RSI: <strong>${st.rsi14}</strong></div>
-                                        <div>Vol: <strong class="${st.volume_ratio >= 1.4 ? 'text-gold' : ''}">${st.volume_ratio}x</strong></div>
-                                    </td>
-                                    <td style="font-size:0.75rem; white-space:nowrap;">
-                                        ${isPullback
-                                            ? `<div class="text-amber"><strong>Pullback: ₹${Number(st.pullback_zone || 0).toLocaleString('en-IN')}</strong></div><div>Hard SL: <span class="text-red">₹${Number(st.hard_sl || 0).toLocaleString('en-IN')}</span></div>`
-                                            : `<div class="text-green"><strong>Max Buy: ₹${Number(st.max_chase_price || 0).toLocaleString('en-IN')}</strong></div><div>SL: <strong class="text-red">₹${Number(st.hard_sl || 0).toLocaleString('en-IN')}</strong> (-${st.risk_pct}%)</div>`
-                                        }
-                                    </td>
-                                    <td style="font-size:0.75rem; white-space:nowrap;">
-                                        <div>T1: <strong class="text-green">₹${Number(st.target1 || 0).toLocaleString('en-IN')}</strong></div>
-                                        <div>T2: <strong class="text-cyan">₹${Number(st.target2 || 0).toLocaleString('en-IN')}</strong></div>
-                                    </td>
-                                    <td style="white-space:nowrap;">
-                                        <button class="btn btn-secondary btn-xs btn-rs-chart" data-symbol="${escHtml(st.symbol)}" title="Inspect Chart"><i class="fa-solid fa-chart-line"></i></button>
-                                        <button class="btn btn-primary btn-xs btn-calc" data-symbol="${escHtml(st.symbol)}" data-price="${st.current_price}" data-sl="${st.hard_sl}" data-t1="${st.target1}" title="Size Position"><i class="fa-solid fa-calculator"></i></button>
-                                        <button class="btn btn-gold btn-xs btn-rspb-watch" data-symbol="${escHtml(st.symbol)}" data-price="${isPullback ? st.pullback_zone : st.current_price}" data-sl="${st.hard_sl}" data-t1="${st.target1}" data-t2="${st.target2}" data-sector="${escHtml(st.sector)}" data-rs="${st.rs_rating}" title="Add to Active Portfolio Watchlist"><i class="fa-solid fa-bookmark"></i></button>
-                                    </td>
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
-                </div>
-            `}
-        </div>
-    `;
-
-    if (state.rsPlaybookBucket === 'ALL' || state.rsPlaybookBucket === 'ENTER') {
-        html += renderPlaybookTable(
-            'Step 3 — Stocks to ENTER NOW (Coiled Leaders in Top Rotating Sectors)',
-            'RS >= 84, Supertrend Bullish, within 12% of 52W High, not extended (+4.5% cap) — highest-probability RS entries',
-            'nonpsu-card',
-            'non-psu',
-            '<i class="fa-solid fa-bolt text-green" style="font-size:1.1rem;"></i>',
-            enterList,
-            false
-        );
-    }
-
-    if (state.rsPlaybookBucket === 'ALL' || state.rsPlaybookBucket === 'PULLBACK') {
-        html += renderPlaybookTable(
-            'Step 4 — Extended Sector Leaders (DO NOT CHASE — Wait for 21 EMA / Base Pullback)',
-            'Already up > +4.5% today or RSI > 71 — stalk pullback toward support instead of buying vertical spikes',
-            'v40-card',
-            'v40',
-            '<i class="fa-solid fa-clock text-amber" style="font-size:1.1rem;"></i>',
-            pullbackList,
-            true
-        );
-    }
-
-    el.signalsContainer.innerHTML = html;
-
-    el.signalsContainer.querySelectorAll('[data-rssec]').forEach(box => {
-        box.addEventListener('click', () => {
-            const clicked = box.dataset.rssec;
-            state.rsPlaybookSector = (state.rsPlaybookSector === clicked) ? 'ALL' : clicked;
-            renderRsPlaybookScreener();
-        });
-    });
-
-    const clrSec = document.getElementById('btn-rspb-clear-sec');
-    if (clrSec) {
-        clrSec.addEventListener('click', () => {
-            state.rsPlaybookSector = 'ALL';
-            renderRsPlaybookScreener();
-        });
-    }
-
-    el.signalsContainer.querySelectorAll('[data-rspb]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            state.rsPlaybookBucket = btn.dataset.rspb || 'ALL';
-            renderRsPlaybookScreener();
-        });
-    });
-
-    const goPort = document.getElementById('btn-rspb-goto-portfolio');
-    if (goPort) {
-        goPort.addEventListener('click', () => {
-            if (typeof setMode === 'function') setMode('portfolio');
-        });
-    }
-
-    el.signalsContainer.querySelectorAll('.btn-rs-chart').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const sym = btn.dataset.symbol;
-            const match = state.signals.find(x => x.symbol === sym) || sym;
-            openChartModal(match);
-        });
-    });
-
-    el.signalsContainer.querySelectorAll('.btn-calc').forEach(btn => {
-        btn.addEventListener('click', () => {
-            openCalcModal(btn.dataset.symbol, btn.dataset.price, btn.dataset.sl, btn.dataset.t1);
-        });
-    });
-
-    el.signalsContainer.querySelectorAll('.btn-rspb-watch').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const d = btn.dataset;
-            const pid = portfolioState.activePortfolioId || 'default';
-            btn.disabled = true;
-            try {
-                const resp = await fetch('/api/portfolio/item', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        type: 'watchlist',
-                        portfolio_id: pid,
-                        symbol: d.symbol,
-                        target_entry_price: parseFloat(d.price),
-                        initial_sl: parseFloat(d.sl),
-                        target1: parseFloat(d.t1),
-                        target2: parseFloat(d.t2),
-                        strategy_tag: 'RS_PLAYBOOK',
-                        notes: `RS Playbook (${d.sector}, RS ${d.rs})`,
-                    }),
-                });
-                const res = await resp.json();
-                if (typeof showNotification === 'function') {
-                    showNotification(res.message || res.error || `${d.symbol} added to Watchlist`, res.success ? 'success' : 'warning');
-                }
-            } catch (e) {
-                if (typeof showNotification === 'function') showNotification('Failed to add to Watchlist', 'danger');
-            } finally {
-                btn.disabled = false;
-            }
         });
     });
 }
@@ -4791,12 +4636,14 @@ async function fetchPortfolioData(force = false) {
             portfolioState.summary = data.summary || {};
             portfolioState.history_stats = data.history_stats || {};
             portfolioState.aladdin_diagnostics = data.aladdin_diagnostics || {};
+            portfolioState.data = data;
             if (data.portfolio_id) {
                 portfolioState.activePortfolioId = data.portfolio_id;
             }
             if (data.portfolio_name) {
                 portfolioState.activePortfolioName = data.portfolio_name;
             }
+            state.rsPlaybookPortfolioCache[portfolioState.activePortfolioId] = data;
 
             renderPortfolioSummary();
             renderHoldings();

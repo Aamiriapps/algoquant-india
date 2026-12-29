@@ -4804,6 +4804,47 @@ body {
     background: rgba(245, 158, 11, 0.09);
 }
 
+.rs-port-actions-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.rs-port-select {
+    font-size: 0.78rem;
+    padding: 0.35rem 0.65rem;
+    min-width: 170px;
+}
+
+.rs-port-selector-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.65rem 1rem;
+    background: rgba(15, 23, 42, 0.55);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.rs-port-selector-label {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-right: 0.15rem;
+}
+
+.rs-port-pill {
+    padding: 0.32rem 0.7rem;
+    font-size: 0.76rem;
+}
+
+.rs-port-bookmark-note {
+    margin-left: auto;
+    font-size: 0.73rem;
+    color: var(--text-secondary);
+}
+
 
 
 
