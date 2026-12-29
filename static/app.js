@@ -1777,6 +1777,29 @@ function renderZangerSection() {
     });
 }
 
+// Shared helper: Render 52-Week Low / High, Close % Position & Near Low/High Mark
+function render52WeekMarkCell(s) {
+    const low52 = Number(s.low_52w || 0);
+    const high52 = Number(s.high_52w || 0);
+    const pos = Math.max(0, Math.min(100, Number(s.range_52w_pos_pct ?? 50)));
+    const abvLow = Number(s.pct_above_52w_low ?? 0);
+    const blwHigh = Number(s.pct_down_from_52w ?? 0);
+    const zone = s.w52_zone || 'N/A';
+    const badge = s.w52_badge || 'badge-neutral';
+    return `
+        <div class="w52-box">
+            <div><span class="badge ${badge}" style="font-size:0.62rem;">${escHtml(zone)}</span></div>
+            <div class="w52-bar-track" title="52W Position: ${pos}% (Low ₹${low52.toLocaleString('en-IN')} to High ₹${high52.toLocaleString('en-IN')})">
+                <span class="w52-bar-dot" style="left:${pos}%;"></span>
+            </div>
+            <div class="w52-nums">
+                <span title="52W Low &amp; % above Low">L: ₹${low52.toLocaleString('en-IN')} <strong class="text-green">(+${abvLow}%)</strong></span>
+                <span title="52W High &amp; % below High">H: ₹${high52.toLocaleString('en-IN')} <strong class="text-amber">(-${blwHigh}%)</strong></span>
+            </div>
+        </div>
+    `;
+}
+
 // Render Vivek Singhal V40 & V40 Next Separate Sections
 function renderVivekV40Section(sortFn) {
     const vData = state.vivekData || {};
@@ -1787,6 +1810,8 @@ function renderVivekV40Section(sortFn) {
     const v40NextRawCount = allV40.filter(s => s.v40_group === 'V40Next').length;
     const recDownCount = allV40.filter(s => s.is_record_profit_price_down).length;
     const q12DownCount = allV40.filter(s => s.is_12q_profit_price_down).length;
+    const nearLowCount = allV40.filter(s => s.is_near_52w_low).length;
+    const nearHighCount = allV40.filter(s => s.is_near_52w_high).length;
     const bullishPatCount = allV40.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily')).length;
     const skippedAlc = (vSum.v40_alcohol_skipped || ['UNITDSPR', 'RADICO', 'UBL']).join(', ');
 
@@ -1795,6 +1820,10 @@ function renderVivekV40Section(sortFn) {
         filtered = filtered.filter(s => s.is_record_profit_price_down);
     } else if (state.vivekV40Filter === '12Q_DOWN') {
         filtered = filtered.filter(s => s.is_12q_profit_price_down);
+    } else if (state.vivekV40Filter === 'NEAR_52W_LOW') {
+        filtered = filtered.filter(s => s.is_near_52w_low);
+    } else if (state.vivekV40Filter === 'NEAR_52W_HIGH') {
+        filtered = filtered.filter(s => s.is_near_52w_high);
     } else if (state.vivekV40Filter === 'BULLISH_PATTERNS') {
         filtered = filtered.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily'));
     }
@@ -1871,7 +1900,7 @@ function renderVivekV40Section(sortFn) {
                                     <th>CMP (₹)</th>
                                     <th>Top (₹)</th>
                                     <th>% Down from Top</th>
-                                    <th>Upside</th>
+                                    <th>52W Low / High &amp; Close %</th>
                                     <th>Quarterly Result &amp; Record Status</th>
                                     <th>Chart Pattern Getting Created</th>
                                     <th>SL / Target 1</th>
@@ -1890,8 +1919,11 @@ function renderVivekV40Section(sortFn) {
                                         </td>
                                         <td>₹${Number(s.current_price || 0).toLocaleString('en-IN')}</td>
                                         <td>₹${Number(s.highest_price || 0).toLocaleString('en-IN')}</td>
-                                        <td class="text-amber"><strong>-${s.pct_down_from_high}%</strong></td>
-                                        <td class="text-green"><strong>+${s.upside_to_high_pct}%</strong></td>
+                                        <td class="text-amber">
+                                            <strong>-${s.pct_down_from_high}%</strong>
+                                            <small class="rs-row-name text-green">+${s.upside_to_high_pct}% to top</small>
+                                        </td>
+                                        <td>${render52WeekMarkCell(s)}</td>
                                         <td>${renderQtrResultMark(s)}</td>
                                         <td>
                                             <span class="badge ${isBullPat ? 'badge-cyan' : 'badge-neutral'}" style="font-size:0.66rem;">${escHtml(s.pattern)}</span>
@@ -1963,6 +1995,12 @@ function renderVivekV40Section(sortFn) {
                     </button>
                     <button class="pill ${state.vivekV40Filter === 'BULLISH_PATTERNS' ? 'active' : ''}" data-vv40f="BULLISH_PATTERNS">
                         Active Chart Patterns Only (${bullishPatCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === 'NEAR_52W_LOW' ? 'active' : ''}" data-vv40f="NEAR_52W_LOW">
+                        Near 52W Low (${nearLowCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === 'NEAR_52W_HIGH' ? 'active' : ''}" data-vv40f="NEAR_52W_HIGH">
+                        Near 52W High (${nearHighCount})
                     </button>
                 </div>
 
@@ -2075,6 +2113,10 @@ function renderVivekSection() {
         const arr = [...list];
         if (state.sortBy === 'vivek_score_desc') {
             arr.sort((a, b) => (parseFloat(b.vivek_score) || 0) - (parseFloat(a.vivek_score) || 0));
+        } else if (state.sortBy === 'w52_low_near') {
+            arr.sort((a, b) => (parseFloat(a.pct_above_52w_low) ?? 999) - (parseFloat(b.pct_above_52w_low) ?? 999));
+        } else if (state.sortBy === 'w52_high_near') {
+            arr.sort((a, b) => (parseFloat(a.pct_down_from_52w) ?? 999) - (parseFloat(b.pct_down_from_52w) ?? 999));
         } else if (state.sortBy === 'upside_desc') {
             arr.sort((a, b) => (parseFloat(b.upside_to_high_pct) || 0) - (parseFloat(a.upside_to_high_pct) || 0));
         } else if (state.sortBy === 'qtr_12_beat_desc') {
@@ -2109,13 +2151,17 @@ function renderVivekSection() {
         tabTitle = `Best High-Return Picks: 12Q Record Profit + Bullish Chart Setup (${tabList.length} Picks)`;
     }
 
-    // Apply Quarterly Result / 12Q Filter Pill
+    // Apply Quarterly Result / 12Q / 52W Filter Pill
     if (state.vivekQtrFilter === 'HIGHEST_12Q') {
         tabList = tabList.filter(s => s.is_highest_12q);
     } else if (state.vivekQtrFilter === 'HIGHEST_EVER') {
         tabList = tabList.filter(s => s.is_highest_ever_qtr);
     } else if (state.vivekQtrFilter === 'TOP_PICK') {
         tabList = tabList.filter(s => s.is_top_pick);
+    } else if (state.vivekQtrFilter === 'NEAR_52W_LOW') {
+        tabList = tabList.filter(s => s.is_near_52w_low);
+    } else if (state.vivekQtrFilter === 'NEAR_52W_HIGH') {
+        tabList = tabList.filter(s => s.is_near_52w_high);
     }
 
     // Apply Chart Pattern Filter
@@ -2147,6 +2193,8 @@ function renderVivekSection() {
     const nonPsu12qCount = allSignals.filter(s => !s.is_psu && s.is_highest_12q).length;
     const heverCount = allSignals.filter(s => s.is_highest_ever_qtr).length;
     const bestCount = allSignals.filter(s => s.is_top_pick).length;
+    const nearLowCount = allSignals.filter(s => s.is_near_52w_low).length;
+    const nearHighCount = allSignals.filter(s => s.is_near_52w_high).length;
 
     const render12QBadge = (s) => {
         if (s.is_highest_12q) {
@@ -2195,7 +2243,7 @@ function renderVivekSection() {
                                     <th>CMP (₹)</th>
                                     <th>Top Price (₹)</th>
                                     <th>% Down from Top</th>
-                                    <th>Upside to Top</th>
+                                    <th>52W Low / High &amp; Close %</th>
                                     <th>Qtr NP (Cr)</th>
                                     <th>Last 12Q Profit Mark</th>
                                     <th>ROCE %</th>
@@ -2218,8 +2266,11 @@ function renderVivekSection() {
                                             ₹${Number(s.highest_price || 0).toLocaleString('en-IN')}
                                             <small class="rs-row-name">${escHtml(s.top_label || 'Top')}</small>
                                         </td>
-                                        <td class="text-amber"><strong>-${s.pct_down_from_high}%</strong></td>
-                                        <td class="text-green"><strong>+${s.upside_to_high_pct}%</strong></td>
+                                        <td class="text-amber">
+                                            <strong>-${s.pct_down_from_high}%</strong>
+                                            <small class="rs-row-name text-green">+${s.upside_to_high_pct}% upside</small>
+                                        </td>
+                                        <td>${render52WeekMarkCell(s)}</td>
                                         <td>₹${Number(s.np_qtr || 0).toLocaleString('en-IN')}</td>
                                         <td>${render12QBadge(s)}</td>
                                         <td>${s.fundamentals && s.fundamentals.roce ? s.fundamentals.roce + '%' : '--'}</td>
@@ -2260,6 +2311,7 @@ function renderVivekSection() {
                             <span class="badge ${s.is_psu ? 'badge-warning' : 'badge-cyan'}" style="font-size:0.68rem;">${escHtml(s.psu_type || s.psu_category)}</span>
                             ${s.is_highest_12q ? `<span class="vivek-mark-12q"><i class="fa-solid fa-crown"></i> HIGHEST IN LAST 12Q (+${s.qtr_12_beat_pct}%)</span>` : ''}
                             ${s.is_highest_ever_qtr ? `<span class="badge badge-gold" style="font-size:0.66rem;">ALL-TIME / 8Y PEAK</span>` : ''}
+                            <span class="badge ${s.w52_badge || 'badge-neutral'}" style="font-size:0.66rem;">${escHtml(s.w52_zone || '')}</span>
                             <span class="badge ${s.verdict_badge || 'badge-neutral'}">${escHtml(s.suitability)}</span>
                             <span class="badge badge-purple" style="font-size:0.68rem;">Score ${s.vivek_score}/100</span>
                         </div>
@@ -2322,7 +2374,9 @@ function renderVivekSection() {
                         <span>&bull;</span>
                         <span>Qtr Profit YoY: <strong class="${(fund.np_growth_pct || 0) >= 0 ? 'text-green' : 'text-red'}">${fund.np_growth_pct >= 0 ? '+' : ''}${fund.np_growth_pct}%</strong></span>
                         <span>&bull;</span>
-                        <span>52W High: <strong>₹${Number(s.high_52w || 0).toLocaleString('en-IN')}</strong> (-${s.pct_down_from_52w}%)</span>
+                        <span>52W Low: <strong class="text-green">₹${Number(s.low_52w || 0).toLocaleString('en-IN')}</strong> (+${s.pct_above_52w_low ?? 0}%)</span>
+                        <span>&bull;</span>
+                        <span>52W High: <strong class="text-amber">₹${Number(s.high_52w || 0).toLocaleString('en-IN')}</strong> (-${s.pct_down_from_52w}%)</span>
                     </div>
                     <div class="card-btn-group">
                         <button class="btn btn-secondary btn-sm btn-vivek-intel" data-symbol="${escHtml(s.symbol)}" data-name="${escHtml(s.name)}">
@@ -2376,6 +2430,12 @@ function renderVivekSection() {
                     </button>
                     <button class="pill ${state.vivekQtrFilter === 'TOP_PICK' ? 'active' : ''}" data-vqtr="TOP_PICK">
                         Bullish Chart + 12Q Pick (${bestCount})
+                    </button>
+                    <button class="pill ${state.vivekQtrFilter === 'NEAR_52W_LOW' ? 'active' : ''}" data-vqtr="NEAR_52W_LOW">
+                        Near 52W Low (${nearLowCount})
+                    </button>
+                    <button class="pill ${state.vivekQtrFilter === 'NEAR_52W_HIGH' ? 'active' : ''}" data-vqtr="NEAR_52W_HIGH">
+                        Near 52W High (${nearHighCount})
                     </button>
                 </div>
 
@@ -2513,6 +2573,29 @@ function renderVivekSection() {
     });
 }
 
+// Shared helper: Render 52-Week Low / High, Close % Position & Near Low/High Mark
+function render52WeekMarkCell(s) {
+    const low52 = Number(s.low_52w || 0);
+    const high52 = Number(s.high_52w || 0);
+    const pos = Math.max(0, Math.min(100, Number(s.range_52w_pos_pct ?? 50)));
+    const abvLow = Number(s.pct_above_52w_low ?? 0);
+    const blwHigh = Number(s.pct_down_from_52w ?? 0);
+    const zone = s.w52_zone || 'N/A';
+    const badge = s.w52_badge || 'badge-neutral';
+    return `
+        <div class="w52-box">
+            <div><span class="badge ${badge}" style="font-size:0.62rem;">${escHtml(zone)}</span></div>
+            <div class="w52-bar-track" title="52W Position: ${pos}% (Low ₹${low52.toLocaleString('en-IN')} to High ₹${high52.toLocaleString('en-IN')})">
+                <span class="w52-bar-dot" style="left:${pos}%;"></span>
+            </div>
+            <div class="w52-nums">
+                <span title="52W Low &amp; % above Low">L: ₹${low52.toLocaleString('en-IN')} <strong class="text-green">(+${abvLow}%)</strong></span>
+                <span title="52W High &amp; % below High">H: ₹${high52.toLocaleString('en-IN')} <strong class="text-amber">(-${blwHigh}%)</strong></span>
+            </div>
+        </div>
+    `;
+}
+
 // Render Vivek Singhal V40 & V40 Next Separate Sections
 function renderVivekV40Section(sortFn) {
     const vData = state.vivekData || {};
@@ -2523,6 +2606,8 @@ function renderVivekV40Section(sortFn) {
     const v40NextRawCount = allV40.filter(s => s.v40_group === 'V40Next').length;
     const recDownCount = allV40.filter(s => s.is_record_profit_price_down).length;
     const q12DownCount = allV40.filter(s => s.is_12q_profit_price_down).length;
+    const nearLowCount = allV40.filter(s => s.is_near_52w_low).length;
+    const nearHighCount = allV40.filter(s => s.is_near_52w_high).length;
     const bullishPatCount = allV40.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily')).length;
     const skippedAlc = (vSum.v40_alcohol_skipped || ['UNITDSPR', 'RADICO', 'UBL']).join(', ');
 
@@ -2531,6 +2616,10 @@ function renderVivekV40Section(sortFn) {
         filtered = filtered.filter(s => s.is_record_profit_price_down);
     } else if (state.vivekV40Filter === '12Q_DOWN') {
         filtered = filtered.filter(s => s.is_12q_profit_price_down);
+    } else if (state.vivekV40Filter === 'NEAR_52W_LOW') {
+        filtered = filtered.filter(s => s.is_near_52w_low);
+    } else if (state.vivekV40Filter === 'NEAR_52W_HIGH') {
+        filtered = filtered.filter(s => s.is_near_52w_high);
     } else if (state.vivekV40Filter === 'BULLISH_PATTERNS') {
         filtered = filtered.filter(s => !(s.pattern || '').includes('Downtrend') && !(s.pattern || '').includes('No Daily'));
     }
@@ -2607,7 +2696,7 @@ function renderVivekV40Section(sortFn) {
                                     <th>CMP (₹)</th>
                                     <th>Top (₹)</th>
                                     <th>% Down from Top</th>
-                                    <th>Upside</th>
+                                    <th>52W Low / High &amp; Close %</th>
                                     <th>Quarterly Result &amp; Record Status</th>
                                     <th>Chart Pattern Getting Created</th>
                                     <th>SL / Target 1</th>
@@ -2626,8 +2715,11 @@ function renderVivekV40Section(sortFn) {
                                         </td>
                                         <td>₹${Number(s.current_price || 0).toLocaleString('en-IN')}</td>
                                         <td>₹${Number(s.highest_price || 0).toLocaleString('en-IN')}</td>
-                                        <td class="text-amber"><strong>-${s.pct_down_from_high}%</strong></td>
-                                        <td class="text-green"><strong>+${s.upside_to_high_pct}%</strong></td>
+                                        <td class="text-amber">
+                                            <strong>-${s.pct_down_from_high}%</strong>
+                                            <small class="rs-row-name text-green">+${s.upside_to_high_pct}% to top</small>
+                                        </td>
+                                        <td>${render52WeekMarkCell(s)}</td>
                                         <td>${renderQtrResultMark(s)}</td>
                                         <td>
                                             <span class="badge ${isBullPat ? 'badge-cyan' : 'badge-neutral'}" style="font-size:0.66rem;">${escHtml(s.pattern)}</span>
@@ -2699,6 +2791,12 @@ function renderVivekV40Section(sortFn) {
                     </button>
                     <button class="pill ${state.vivekV40Filter === 'BULLISH_PATTERNS' ? 'active' : ''}" data-vv40f="BULLISH_PATTERNS">
                         Active Chart Patterns Only (${bullishPatCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === 'NEAR_52W_LOW' ? 'active' : ''}" data-vv40f="NEAR_52W_LOW">
+                        Near 52W Low (${nearLowCount})
+                    </button>
+                    <button class="pill ${state.vivekV40Filter === 'NEAR_52W_HIGH' ? 'active' : ''}" data-vv40f="NEAR_52W_HIGH">
+                        Near 52W High (${nearHighCount})
                     </button>
                 </div>
 

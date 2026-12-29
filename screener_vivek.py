@@ -389,7 +389,8 @@ def _fetch_tv_batch(stocks: list) -> dict:
 
     cols = [
         "name", "close", "High.All", "price_52_week_high", "net_income_fq_h",
-        "sector", "industry", "price_earnings_ttm", "market_cap_basic", "total_revenue_fq_h"
+        "sector", "industry", "price_earnings_ttm", "market_cap_basic", "total_revenue_fq_h",
+        "price_52_week_low"
     ]
     for i in range(0, len(tickers), 160):
         chunk = tickers[i:i + 160]
@@ -419,6 +420,7 @@ def _fetch_tv_batch(stocks: list) -> dict:
                     "close": safe_num(d[1], 0.0, 2),
                     "ath": safe_num(d[2], 0.0, 2),
                     "high_52w": safe_num(d[3], 0.0, 2),
+                    "low_52w": safe_num(d[10], 0.0, 2) if len(d) > 10 and d[10] is not None else 0.0,
                     "q_hist_cr": q_hist_cr,      # Newest-first! [0] = latest quarter
                     "rev_hist_cr": r_hist_cr,    # Newest-first!
                     "tv_sector": d[5] or "",
@@ -823,6 +825,9 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
 
         high_5y = max(safe_num(df["high"].max(), curr_close, 2), curr_close)
         high_52w = max(safe_num(tv_info.get("high_52w", 0.0), 0.0, 2), safe_num(df["high"].tail(252).max(), curr_close, 2), curr_close)
+        tv_low_52 = safe_num(tv_info.get("low_52w", 0.0), 0.0, 2)
+        df_low_52 = safe_num(df["low"].tail(252).min(), curr_close, 2)
+        low_52w = min(tv_low_52, df_low_52, curr_close) if tv_low_52 > 0 else min(df_low_52, curr_close)
         roc20 = safe_num(df["roc20"].iloc[-1] if "roc20" in df.columns else 0.0, 0.0, 2)
         roc60 = safe_num(df["roc60"].iloc[-1] if "roc60" in df.columns else 0.0, 0.0, 2)
         tech = detect_value_chart_pattern(df)
@@ -834,6 +839,8 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
         day_chg_pct = 0.0
         high_5y = curr_close
         high_52w = max(safe_num(tv_info.get("high_52w", 0.0), 0.0, 2), curr_close)
+        tv_low_52 = safe_num(tv_info.get("low_52w", 0.0), 0.0, 2)
+        low_52w = min(tv_low_52, curr_close) if tv_low_52 > 0 else curr_close
         roc20, roc60 = 0.0, 0.0
         tech = {
             "pattern": "No Daily OHLCV",
@@ -863,6 +870,31 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
 
     pct_down_top = round(((highest_top - curr_close) / highest_top) * 100.0, 2) if highest_top > 0 else 0.0
     pct_down_52w = round(((high_52w - curr_close) / high_52w) * 100.0, 2) if high_52w > 0 else 0.0
+    pct_above_52w_low = round(((curr_close - low_52w) / low_52w) * 100.0, 2) if low_52w > 0 else 0.0
+    range_52w_span = high_52w - low_52w
+    range_52w_pos_pct = round(((curr_close - low_52w) / range_52w_span) * 100.0, 1) if range_52w_span > 0 else 50.0
+    range_52w_pos_pct = max(0.0, min(100.0, range_52w_pos_pct))
+
+    is_near_52w_low = bool(low_52w > 0 and high_52w > low_52w and (pct_above_52w_low <= 10.0 or range_52w_pos_pct <= 15.0))
+    is_near_52w_high = bool(high_52w > 0 and high_52w > low_52w and (pct_down_52w <= 10.0 or range_52w_pos_pct >= 85.0))
+    if low_52w <= 0 or high_52w <= low_52w:
+        w52_zone = "N/A"
+        w52_badge = "badge-neutral"
+    elif pct_above_52w_low <= 5.0:
+        w52_zone = f"AT 52W LOW (+{pct_above_52w_low}%)"
+        w52_badge = "badge-success"
+    elif is_near_52w_low:
+        w52_zone = f"NEAR 52W LOW (+{pct_above_52w_low}%)"
+        w52_badge = "badge-cyan"
+    elif pct_down_52w <= 5.0:
+        w52_zone = f"AT 52W HIGH (-{pct_down_52w}%)"
+        w52_badge = "badge-gold"
+    elif is_near_52w_high:
+        w52_zone = f"NEAR 52W HIGH (-{pct_down_52w}%)"
+        w52_badge = "badge-warning"
+    else:
+        w52_zone = f"52W RANGE ({range_52w_pos_pct:.0f}%)"
+        w52_badge = "badge-neutral"
     upside_to_top = round(((highest_top - curr_close) / curr_close) * 100.0, 1) if curr_close > 0 else 0.0
 
     # Evaluate 12-Quarter & All-Time Quarterly Net Profit records
@@ -974,8 +1006,15 @@ def _enrich_vivek_stock(stock: dict, qcache: dict, tv_map: dict, psu_set: set) -
         "top_label": top_label,
         "high_5y": round(high_5y, 2),
         "high_52w": round(high_52w, 2),
+        "low_52w": round(low_52w, 2),
         "pct_down_from_high": pct_down_top,
         "pct_down_from_52w": pct_down_52w,
+        "pct_above_52w_low": pct_above_52w_low,
+        "range_52w_pos_pct": range_52w_pos_pct,
+        "is_near_52w_low": is_near_52w_low,
+        "is_near_52w_high": is_near_52w_high,
+        "w52_zone": w52_zone,
+        "w52_badge": w52_badge,
         "upside_to_high_pct": upside_to_top,
         "trigger_price": tech["pivot_price"],
         "pivot_price": tech["pivot_price"],
@@ -1063,6 +1102,7 @@ def run_vivek_screener(max_workers: int = 18, force_refresh: bool = False) -> di
                     cached.get("status") == "success"
                     and cached.get("signals")
                     and cached.get("v40_signals")
+                    and "low_52w" in cached["signals"][0]
                     and "psu_count" in (cached.get("summary") or {})
                 ):
                     cached["signals"] = filter_out_alcohol_stocks(cached["signals"])

@@ -4668,6 +4668,42 @@ body {
     margin-top: 0.18rem;
 }
 
+.w52-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    min-width: 148px;
+}
+
+.w52-nums {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.67rem;
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
+    gap: 0.4rem;
+}
+
+.w52-bar-track {
+    position: relative;
+    height: 5px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.35), rgba(148, 163, 184, 0.25), rgba(245, 158, 11, 0.45));
+}
+
+.w52-bar-dot {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--accent-cyan);
+    box-shadow: 0 0 6px rgba(56, 189, 248, 0.7);
+}
+
+
 
 
 
