@@ -4492,7 +4492,7 @@ function renderHoldings() {
         let borderClass = '';
         if (h.urgency === 'CRITICAL' || h.urgency === 'HIGH') borderClass = 'border-critical';
         else if (h.urgency === 'ACTIONABLE') borderClass = 'border-gold';
-        else if (h.is_reaching_sma10) borderClass = 'border-amber-glow';
+        else if (h.is_reaching_ema21) borderClass = 'border-amber-glow';
 
         return `
             <div class="holding-card ${borderClass}">
@@ -4515,9 +4515,9 @@ function renderHoldings() {
                                     <i class="fa-solid fa-shapes"></i> ${escHtml(h.pattern)}
                                 </span>
                             ` : ''}
-                            ${h.is_reaching_sma10 ? `
-                                <span class="badge badge-amber badge-pulsing" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="${h.sma10_flag_text || 'Reaching 10 SMA'}">
-                                    <i class="fa-solid fa-bell text-amber"></i> ${h.is_touching_sma10 ? 'TESTING' : 'REACHING'} 10 SMA (₹${h.sma10})
+                            ${h.is_reaching_ema21 ? `
+                                <span class="badge badge-amber badge-pulsing" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="${h.ema21_flag_text || 'Reaching 21 EMA'}">
+                                    <i class="fa-solid fa-bell text-amber"></i> ${h.is_touching_ema21 ? 'TESTING' : 'REACHING'} 21 EMA (₹${h.ema21})
                                 </span>
                             ` : ''}
                         </div>
@@ -4557,16 +4557,16 @@ function renderHoldings() {
                             ${pnlSign}₹${h.unrealized_pnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (${pnlSign}${h.pnl_pct}%)
                         </span>
                     </div>
-                    <div class="p-metric-item ${h.is_reaching_sma10 ? 'highlight-box-amber' : ''}">
-                        <span class="p-m-lbl">10 SMA (Daily)</span>
-                        <span class="p-m-val ${h.is_reaching_sma10 ? 'text-amber font-bold' : ''}">
-                            ₹${(h.sma10 || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    <div class="p-metric-item ${h.is_reaching_ema21 ? 'highlight-box-amber' : ''}">
+                        <span class="p-m-lbl">21 EMA (Daily)</span>
+                        <span class="p-m-val ${h.is_reaching_ema21 ? 'text-amber font-bold' : ''}">
+                            ₹${(h.ema21 || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                         </span>
                         <div style="font-size:0.75rem; margin-top:2px; display:flex; align-items:center; gap:4px;">
-                            <span class="${(h.dist_from_sma10_pct || 0) >= 0 ? 'text-green' : 'text-red'} font-bold">
-                                ${(h.dist_from_sma10_pct || 0) >= 0 ? '+' : ''}${h.dist_from_sma10_pct}%
+                            <span class="${(h.dist_from_ema21_pct || 0) >= 0 ? 'text-green' : 'text-red'} font-bold">
+                                ${(h.dist_from_ema21_pct || 0) >= 0 ? '+' : ''}${h.dist_from_ema21_pct || 0}%
                             </span>
-                            ${h.is_touching_sma10 ? '<span class="badge badge-xs badge-warning" style="font-size:0.65rem; padding:1px 4px;">Touched</span>' : (h.is_reaching_sma10 ? '<span class="badge badge-xs badge-amber" style="font-size:0.65rem; padding:1px 4px;">Reaching</span>' : '')}
+                            ${h.is_touching_ema21 ? '<span class="badge badge-xs badge-warning" style="font-size:0.65rem; padding:1px 4px;">Touched</span>' : (h.is_reaching_ema21 ? '<span class="badge badge-xs badge-amber" style="font-size:0.65rem; padding:1px 4px;">Reaching</span>' : '')}
                         </div>
                     </div>
                     <div class="p-metric-item highlight-box">
@@ -4602,8 +4602,8 @@ function renderHoldings() {
                         <div style="font-size:0.82rem; color:#fff; line-height:1.4;">${escHtml(h.zanger_coaching.message)}</div>
                         <div class="zanger-coach-metrics">
                             <span>Hard SL: <strong class="text-red">₹${Number(h.zanger_coaching.hard_sl || 0).toLocaleString('en-IN')}</strong></span>
-                            <span>10 EMA Trail: <strong class="text-cyan">₹${Number(h.zanger_coaching.ema10 || 0).toLocaleString('en-IN')}</strong></span>
-                            <span>21 EMA: <strong>₹${Number(h.zanger_coaching.ema21 || 0).toLocaleString('en-IN')}</strong></span>
+                            <span>21 EMA Trail: <strong class="text-cyan">₹${Number(h.zanger_coaching.ema21 || 0).toLocaleString('en-IN')}</strong></span>
+                            <span>50 EMA: <strong>₹${Number(h.ema50 || 0).toLocaleString('en-IN')}</strong></span>
                             <span>T1 (+15% Trim 30%): <strong class="text-green">₹${Number(h.zanger_coaching.t1_trim_price || 0).toLocaleString('en-IN')}</strong></span>
                             <span>T2 (+25% Trim 30%): <strong class="text-green">₹${Number(h.zanger_coaching.t2_trim_price || 0).toLocaleString('en-IN')}</strong></span>
                         </div>
@@ -4883,7 +4883,7 @@ function renderWatchlist() {
         const dayMovePos = (w.day_change_pct || 0) >= 0;
 
         return `
-            <div class="watchlist-card ${w.is_reaching_sma10 ? 'border-amber-glow' : ''}">
+            <div class="watchlist-card ${w.is_reaching_ema21 ? 'border-amber-glow' : ''}">
                 <div class="p-card-top">
                     <div class="p-symbol-group">
                         <span class="p-symbol">${w.symbol}</span>
@@ -4900,9 +4900,9 @@ function renderWatchlist() {
                                     <i class="fa-solid fa-trophy"></i> DAN ZANGER${w.zanger_pattern ? ' &bull; ' + escHtml(w.zanger_pattern) : ''}
                                 </span>
                             ` : ''}
-                            ${w.is_reaching_sma10 ? `
-                                <span class="badge badge-amber badge-pulsing" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="${w.sma10_flag_text || 'Reaching 10 SMA'}">
-                                    <i class="fa-solid fa-bell text-amber"></i> ${w.is_touching_sma10 ? 'TESTING' : 'REACHING'} 10 SMA (₹${w.sma10})
+                            ${w.is_reaching_ema21 ? `
+                                <span class="badge badge-amber badge-pulsing" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="${w.ema21_flag_text || 'Reaching 21 EMA'}">
+                                    <i class="fa-solid fa-bell text-amber"></i> ${w.is_touching_ema21 ? 'TESTING' : 'REACHING'} 21 EMA (₹${w.ema21})
                                 </span>
                             ` : ''}
                         </div>
@@ -4917,16 +4917,16 @@ function renderWatchlist() {
 
                 <!-- Technical Indicators Snapshot -->
                 <div class="p-metrics-row">
-                    <div class="p-metric-item ${w.is_reaching_sma10 ? 'highlight-box-amber' : ''}">
-                        <span class="p-m-lbl">10 SMA (Daily)</span>
-                        <span class="p-m-val ${w.is_reaching_sma10 ? 'text-amber font-bold' : ''}">
-                            ₹${(w.sma10 || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    <div class="p-metric-item ${w.is_reaching_ema21 ? 'highlight-box-amber' : ''}">
+                        <span class="p-m-lbl">21 EMA (Daily)</span>
+                        <span class="p-m-val ${w.is_reaching_ema21 ? 'text-amber font-bold' : ''}">
+                            ₹${(w.ema21 || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                         </span>
                         <div style="font-size:0.75rem; margin-top:2px; display:flex; align-items:center; gap:4px;">
-                            <span class="${(w.dist_from_sma10_pct || 0) >= 0 ? 'text-green' : 'text-red'} font-bold">
-                                ${(w.dist_from_sma10_pct || 0) >= 0 ? '+' : ''}${w.dist_from_sma10_pct}%
+                            <span class="${(w.dist_from_ema21_pct || 0) >= 0 ? 'text-green' : 'text-red'} font-bold">
+                                ${(w.dist_from_ema21_pct || 0) >= 0 ? '+' : ''}${w.dist_from_ema21_pct || 0}%
                             </span>
-                            ${w.is_touching_sma10 ? '<span class="badge badge-xs badge-warning" style="font-size:0.65rem; padding:1px 4px;">Touched</span>' : (w.is_reaching_sma10 ? '<span class="badge badge-xs badge-amber" style="font-size:0.65rem; padding:1px 4px;">Reaching</span>' : '')}
+                            ${w.is_touching_ema21 ? '<span class="badge badge-xs badge-warning" style="font-size:0.65rem; padding:1px 4px;">Touched</span>' : (w.is_reaching_ema21 ? '<span class="badge badge-xs badge-amber" style="font-size:0.65rem; padding:1px 4px;">Reaching</span>' : '')}
                         </div>
                     </div>
                     <div class="p-metric-item">

@@ -445,7 +445,7 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
     else:
         dz_sl = compute_dan_zanger_sl(df, entry_date_str=None, allow_today_default=True)
 
-    # 10-period Simple Moving Average (10 SMA) & Proximity Flag
+    # 10-period Simple Moving Average (10 SMA) & 21-period Exponential Moving Average (21 EMA) Proximity Flags
     curr_high = float(df["high"].iloc[-1])
     curr_low = float(df["low"].iloc[-1])
     if "sma10" in df.columns and not pd.isna(df["sma10"].iloc[-1]):
@@ -453,9 +453,31 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
     else:
         curr_sma10 = round(float(df["close"].rolling(10, min_periods=1).mean().iloc[-1]), 2)
 
+    curr_ema21 = round(float(df["close"].ewm(span=21, adjust=False).mean().iloc[-1]), 2)
+
     dist_from_sma10_pct = round(((curr_close - curr_sma10) / curr_sma10) * 100.0, 2)
     is_touching_sma10 = bool(curr_low <= curr_sma10 <= curr_high)
     is_reaching_sma10 = bool(abs(dist_from_sma10_pct) <= 1.0 or is_touching_sma10)
+
+    dist_from_ema21_pct = round(((curr_close - curr_ema21) / curr_ema21) * 100.0, 2) if curr_ema21 > 0 else 0.0
+    is_touching_ema21 = bool(curr_low <= curr_ema21 <= curr_high)
+    is_reaching_ema21 = bool(abs(dist_from_ema21_pct) <= 1.2 or is_touching_ema21)
+
+    if is_touching_ema21:
+        ema21_status = "TESTING"
+        ema21_flag_text = f"Testing 21 EMA (Intraday range touched ₹{curr_ema21:.2f})"
+    elif is_reaching_ema21:
+        ema21_status = "REACHING"
+        if dist_from_ema21_pct >= 0:
+            ema21_flag_text = f"Reaching 21 EMA from above (+{dist_from_ema21_pct:.2f}% pullback)"
+        else:
+            ema21_flag_text = f"Reaching 21 EMA from below ({dist_from_ema21_pct:.2f}%)"
+    elif abs(dist_from_ema21_pct) <= 2.5:
+        ema21_status = "APPROACHING"
+        ema21_flag_text = f"Approaching 21 EMA ({dist_from_ema21_pct:+.2f}%)"
+    else:
+        ema21_status = "ABOVE" if dist_from_ema21_pct > 0 else "BELOW"
+        ema21_flag_text = f"{dist_from_ema21_pct:+.2f}% from 21 EMA"
 
     if is_touching_sma10:
         sma10_status = "TESTING"
@@ -564,6 +586,12 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         "is_reaching_sma10": is_reaching_sma10,
         "sma10_status": sma10_status,
         "sma10_flag_text": sma10_flag_text,
+        "ema21": curr_ema21,
+        "dist_from_ema21_pct": dist_from_ema21_pct,
+        "is_touching_ema21": is_touching_ema21,
+        "is_reaching_ema21": is_reaching_ema21,
+        "ema21_status": ema21_status,
+        "ema21_flag_text": ema21_flag_text,
         "ema20": round(curr_ema20, 2),
         "ema50": round(curr_ema50, 2),
         "ema200": round(curr_ema200, 2),
@@ -804,8 +832,8 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
             if pnl_pct >= 15.0:
                 z_hard_sl = round(max(z_hard_sl, buy_price), 2)
             if pnl_pct >= 25.0:
-                z_hard_sl = round(max(z_hard_sl, buy_price * 1.10, ema10), 2)
-            dist_ema10_pct = round(((curr_close - ema10) / ema10) * 100.0, 2) if ema10 > 0 else 0.0
+                z_hard_sl = round(max(z_hard_sl, buy_price * 1.10, ema21), 2)
+            dist_ema21_pct = round(((curr_close - ema21) / ema21) * 100.0, 2) if ema21 > 0 else 0.0
 
             if curr_close <= z_hard_sl or (zanger_pivot and curr_close < float(zanger_pivot) * 0.965 and pnl_pct < -2.0):
                 z_action = "EXIT NOW (STOP HIT)"
@@ -816,21 +844,21 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
                 verdict_badge = "danger"
                 urgency = "CRITICAL"
                 action_plan = z_msg
-            elif pnl_pct >= 25.0 and curr_close < ema10:
-                z_action = "SELL / LOCK PROFIT (10 EMA BREAK)"
+            elif pnl_pct >= 25.0 and curr_close < ema21:
+                z_action = "SELL / LOCK PROFIT (21 EMA BREAK)"
                 z_badge = "danger"
                 z_urgency = "CRITICAL"
-                z_msg = f"Up +{pnl_pct:.1f}%, and price (₹{curr_close:.2f}) closed below fast 10 EMA (₹{ema10:.2f}). Lock in your gains now!"
-                exit_verdict = f"SELL TO LOCK +{pnl_pct:.1f}% PROFIT (10 EMA BROKEN)"
+                z_msg = f"Up +{pnl_pct:.1f}%, and price (₹{curr_close:.2f}) closed below 21 EMA (₹{ema21:.2f}). Lock in your gains now!"
+                exit_verdict = f"SELL TO LOCK +{pnl_pct:.1f}% PROFIT (21 EMA BROKEN)"
                 verdict_badge = "danger"
                 urgency = "CRITICAL"
                 action_plan = z_msg
             elif pnl_pct >= 25.0:
-                z_action = "TRIM 30% & TRAIL 10 EMA"
+                z_action = "TRIM 30% & TRAIL 21 EMA"
                 z_badge = "success"
                 z_urgency = "ACTIONABLE"
-                z_msg = f"Winner +{pnl_pct:.1f}%! Zanger Rule #4: Sell 30% into strength at T2 (₹{final_t2:.2f}) and trail remaining shares strictly at 10 EMA ₹{ema10:.2f}."
-                exit_verdict = f"ZANGER WINNER (+{pnl_pct:.1f}%) — TRIM 30% & TRAIL 10 EMA"
+                z_msg = f"Winner +{pnl_pct:.1f}%! Zanger Rule #4: Sell 30% into strength at T2 (₹{final_t2:.2f}) and trail remaining shares cleanly at 21 EMA ₹{ema21:.2f}."
+                exit_verdict = f"ZANGER WINNER (+{pnl_pct:.1f}%) — TRIM 30% & TRAIL 21 EMA"
                 verdict_badge = "success"
                 urgency = "ACTIONABLE"
                 action_plan = z_msg
@@ -843,16 +871,16 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
                 verdict_badge = "success"
                 urgency = "ACTIONABLE"
                 action_plan = z_msg
-            elif dist_ema10_pct >= 18.0:
+            elif dist_ema21_pct >= 20.0:
                 z_action = "TRIM INTO CLIMAX STRENGTH"
                 z_badge = "warning"
                 z_urgency = "ACTIONABLE"
-                z_msg = f"Stock is +{dist_ema10_pct:.1f}% stretched above 10 EMA (₹{ema10:.2f}). Zanger Rule: Trim 25–30% into vertical surges."
-            elif hold_days >= 10 and -3.5 <= pnl_pct <= 2.5 and curr_close < ema10:
+                z_msg = f"Stock is +{dist_ema21_pct:.1f}% stretched above 21 EMA (₹{ema21:.2f}). Zanger Rule: Trim 25–30% into vertical surges."
+            elif hold_days >= 10 and -3.5 <= pnl_pct <= 2.5 and curr_close < ema21:
                 z_action = "ROTATE / EXIT SLUGGISH"
                 z_badge = "warning"
                 z_urgency = "HIGH"
-                z_msg = f"Zanger Rule #5 (Dump Sluggish Stocks): Held {hold_days}d with {pnl_pct:+.1f}% return and below 10 EMA ₹{ema10:.2f}. Exit & rotate capital into a faster breakout leader."
+                z_msg = f"Zanger Rule #5 (Dump Sluggish Stocks): Held {hold_days}d with {pnl_pct:+.1f}% return and below 21 EMA ₹{ema21:.2f}. Exit & rotate capital into a faster breakout leader."
                 exit_verdict = f"EXIT / ROTATE SLUGGISH STOCK ({hold_days}d FLAT)"
                 verdict_badge = "warning"
                 urgency = "HIGH"
@@ -1490,13 +1518,13 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 "message": f"🚀 ATH MOMENTUM BREAKOUT on {h['symbol']}! Breaking out into blue sky territory at ₹{h.get('current_price')} (+{h.get('pnl_pct')}%). Trail SL pegged to Supertrend (₹{h.get('trailing_sl')}) and let winner run."
             })
 
-        # 10 SMA Proximity Alert
-        if h.get("is_reaching_sma10"):
-            reach_info = "testing 10 SMA intraday" if h.get("is_touching_sma10") else f"within {abs(h.get('dist_from_sma10_pct', 0)):.1f}% of 10 SMA"
+        # 21 EMA Proximity Alert
+        if h.get("is_reaching_ema21"):
+            reach_info = "testing 21 EMA intraday" if h.get("is_touching_ema21") else f"within {abs(h.get('dist_from_ema21_pct', 0)):.1f}% of 21 EMA"
             risk_alerts.append({
                 "type": "warning",
                 "symbol": h["symbol"],
-                "message": f"⚡ 10 SMA PROXIMITY ALERT: {h['symbol']} is reaching its 10 SMA at ₹{h.get('sma10')} (CMP ₹{h.get('current_price')}, {reach_info}). Watch for key short-term moving average reaction."
+                "message": f"⚡ 21 EMA PROXIMITY ALERT: {h['symbol']} is reaching its 21 EMA at ₹{h.get('ema21')} (CMP ₹{h.get('current_price')}, {reach_info}). Watch for key swing moving average reaction."
             })
 
         # Verified Exchange Filing / News Fear & Caution Alert
@@ -1574,6 +1602,7 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
             "watchlist_count": len(analyzed_watchlist),
             "exit_now_alerts": exit_now_count,
             "target1_alerts": t1_hit_count,
+            "ema21_reaching_count": sum(1 for h in analyzed_holdings if h.get("is_reaching_ema21")),
             "sma10_reaching_count": sum(1 for h in analyzed_holdings if h.get("is_reaching_sma10")),
             "risk_alerts": risk_alerts
         },
