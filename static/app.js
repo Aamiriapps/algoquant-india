@@ -4006,6 +4006,30 @@ async function fetchPortfoliosList() {
     }
 }
 
+function renderPortfolioChartPatternStrip(item) {
+    if (!item || !item.pattern) return '';
+    const isBull = Boolean(item.pattern_bullish);
+    const piv = Number(item.pattern_pivot || 0);
+    const baseLow = Number(item.pattern_base_low || 0);
+    return `
+        <div class="p-pattern-box ${isBull ? 'pat-bullish' : 'pat-weak'}">
+            <div class="p-pattern-head">
+                <span>
+                    <i class="fa-solid fa-shapes ${isBull ? 'text-green' : 'text-amber'}"></i>
+                    <strong>Chart Pattern Forming:</strong>
+                    <span class="${isBull ? 'text-green' : 'text-gold'}" style="font-weight:800;">${escHtml(item.pattern)}</span>
+                </span>
+                <span class="badge ${isBull ? 'badge-success' : 'badge-warning'}" style="font-size:0.68rem;">${escHtml(item.pattern_state || 'WATCH')}</span>
+            </div>
+            <div class="p-pattern-meta">
+                ${escHtml(item.pattern_desc || '')}
+                ${piv > 0 ? ` &bull; <strong>Pivot:</strong> <span class="text-cyan">₹${piv.toLocaleString('en-IN')}</span>` : ''}
+                ${baseLow > 0 ? ` &bull; <strong>Base Support:</strong> <span class="text-amber">₹${baseLow.toLocaleString('en-IN')}</span>` : ''}
+            </div>
+        </div>
+    `;
+}
+
 // Render tabs for all portfolios
 function renderPortfolioTabs() {
     const container = document.getElementById('portfolio-tabs-container');
@@ -4486,6 +4510,11 @@ function renderHoldings() {
                             <span class="badge badge-cyan" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="Percentage allocation of total invested capital">
                                 <i class="fa-solid fa-chart-pie"></i> ${h.allocation_pct || 0}% Weight
                             </span>
+                            ${h.pattern ? `
+                                <span class="badge ${h.pattern_bullish ? 'badge-success' : 'badge-warning'}" style="font-size:0.7rem; font-weight:700; margin-left:0.35rem;" title="${escHtml(h.pattern_desc || '')}">
+                                    <i class="fa-solid fa-shapes"></i> ${escHtml(h.pattern)}
+                                </span>
+                            ` : ''}
                             ${h.is_reaching_sma10 ? `
                                 <span class="badge badge-amber badge-pulsing" style="font-size:0.72rem; font-weight:700; margin-left:0.35rem;" title="${h.sma10_flag_text || 'Reaching 10 SMA'}">
                                     <i class="fa-solid fa-bell text-amber"></i> ${h.is_touching_sma10 ? 'TESTING' : 'REACHING'} 10 SMA (₹${h.sma10})
@@ -4561,6 +4590,7 @@ function renderHoldings() {
                 </div>
 
                 <!-- Pro Trade Plan & Targets (SL, T1, T2, T3, T4) -->
+                ${renderPortfolioChartPatternStrip(h)}
                 ${renderTradePlanStrip(h.trade_plan, true)}
 
                 ${h.zanger_coaching ? `
@@ -4860,6 +4890,11 @@ function renderWatchlist() {
                         <div>
                             <div class="p-name">${w.name}</div>
                             <span class="p-sector-badge">${w.sector}</span>
+                            ${w.pattern ? `
+                                <span class="badge ${w.pattern_bullish ? 'badge-success' : 'badge-warning'}" style="font-size:0.7rem; font-weight:700; margin-left:0.35rem;" title="${escHtml(w.pattern_desc || '')}">
+                                    <i class="fa-solid fa-shapes"></i> ${escHtml(w.pattern)}
+                                </span>
+                            ` : ''}
                             ${(w.strategy_tag || '').toUpperCase() === 'DAN_ZANGER' ? `
                                 <span class="badge badge-warning" style="font-size:0.7rem; font-weight:800; margin-left:0.35rem;">
                                     <i class="fa-solid fa-trophy"></i> DAN ZANGER${w.zanger_pattern ? ' &bull; ' + escHtml(w.zanger_pattern) : ''}
@@ -4934,6 +4969,7 @@ function renderWatchlist() {
                 </div>
 
                 <!-- Pro Trade Plan & Targets (SL, T1, T2, T3, T4) -->
+                ${renderPortfolioChartPatternStrip(w)}
                 ${renderTradePlanStrip(w.trade_plan, false)}
 
                 <!-- Entry Verdict Box -->

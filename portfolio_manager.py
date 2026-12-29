@@ -16,6 +16,10 @@ try:
     from stock_intelligence import get_stock_intelligence
 except ImportError:
     get_stock_intelligence = None
+try:
+    from screener_vivek import detect_value_chart_pattern
+except ImportError:
+    detect_value_chart_pattern = None
 
 PORTFOLIO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "portfolio.json")
 PORTFOLIO_LOCK = threading.Lock()
@@ -507,12 +511,45 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         except Exception:
             intel_data = None
 
+    # Live Chart Pattern Detection (Dan Zanger Bases + Value Turnaround / Consolidation Patterns)
+    pat_info = None
+    if detect_value_chart_pattern is not None:
+        try:
+            pat_info = detect_value_chart_pattern(df)
+        except Exception:
+            pat_info = None
+
+    if pat_info:
+        chart_pattern_name = pat_info.get("pattern") or "Consolidating"
+        chart_pattern_state = pat_info.get("signal_state") or "ACTIVE"
+        chart_pattern_desc = pat_info.get("pattern_desc") or ""
+        chart_pattern_pivot = pat_info.get("pivot_price")
+        chart_pattern_base_low = pat_info.get("base_low")
+        chart_pattern_bullish = bool(
+            "downtrend" not in chart_pattern_name.lower()
+            and "no daily" not in chart_pattern_name.lower()
+            and int(pat_info.get("tech_score", 0)) >= 20
+        )
+    else:
+        chart_pattern_name = "Consolidating"
+        chart_pattern_state = "WATCH"
+        chart_pattern_desc = "Daily technical base pattern monitoring."
+        chart_pattern_pivot = round(swing_high, 2)
+        chart_pattern_base_low = round(low_52w, 2)
+        chart_pattern_bullish = bool(curr_st_dir == 1)
+
     base_result = {
         "symbol": clean_sym,
         "name": display_name,
         "sector": meta["sector"],
         "is_bought": is_bought,
         "current_price": round(curr_close, 2),
+        "pattern": chart_pattern_name,
+        "pattern_state": chart_pattern_state,
+        "pattern_desc": chart_pattern_desc,
+        "pattern_pivot": chart_pattern_pivot,
+        "pattern_base_low": chart_pattern_base_low,
+        "pattern_bullish": chart_pattern_bullish,
         "sl_5pct": sl_5pct,
         "sl_rule_5pct_text": f"As per 5% stop loss rule, suggested SL is ₹{sl_5pct:.2f}",
         "sl_dan_zanger": dz_sl["sl"],

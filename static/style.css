@@ -4703,6 +4703,43 @@ body {
     box-shadow: 0 0 6px rgba(56, 189, 248, 0.7);
 }
 
+.p-pattern-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(15, 23, 42, 0.65);
+    margin: 0.25rem 0;
+}
+
+.p-pattern-box.pat-bullish {
+    border-color: rgba(16, 185, 129, 0.38);
+    background: rgba(16, 185, 129, 0.07);
+}
+
+.p-pattern-box.pat-weak {
+    border-color: rgba(245, 158, 11, 0.32);
+    background: rgba(245, 158, 11, 0.06);
+}
+
+.p-pattern-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.8rem;
+}
+
+.p-pattern-meta {
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    line-height: 1.38;
+}
+
+
 
 
 
