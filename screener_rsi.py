@@ -785,7 +785,16 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         is_lead = bool(is_dual or (d_alpha > 0 and d_br >= 50.0) or (w_alpha > 0 and w_br >= 50.0))
         is_weak = bool((d_alpha < 0 and w_alpha < 0) or (d_br < 35.0 and w_br < 35.0))
 
-        pb_score = round((d_alpha * 1.5) + (w_alpha * 1.0) + (d_br * 0.08) + (w_br * 0.06) + (avg_rs * 0.25) + (8.0 if is_dual else 0.0), 1)
+        pb_score = round(
+            (d_alpha * 1.4)
+            + (w_alpha * 1.1)
+            + (d_br * 0.08)
+            + (w_br * 0.07)
+            + (avg_rs * 0.25)
+            + (min(int(s.get("total_stocks", 0) or 0), 15) * 0.95)
+            + (8.0 if is_dual else 0.0),
+            1,
+        )
         info = {
             "sector": sec_name,
             "total_stocks": s.get("total_stocks", 0),
@@ -811,14 +820,14 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
 
     leading_sectors.sort(key=lambda x: (1 if x["is_dual_confirmed"] else 0, x["playbook_score"]), reverse=True)
     lagging_sectors.sort(key=lambda x: (x["day_alpha"] + x["week_alpha"]))
-    top_sector_names = {x["sector"] for x in leading_sectors[:6]}
+    top_sector_names = {x["sector"] for x in leading_sectors[:8]}
 
     enter_now = []
     wait_pullback = []
     watch_base = []
 
     for q in qualified:
-        sec_name = q.get("sub_industry") or q.get("sector") or "Other"
+        sec_name = q.get("sector") or q.get("sub_industry") or "Other"
         s_info = sec_meta.get(sec_name)
         in_top_sector = sec_name in top_sector_names
         if not in_top_sector:
@@ -960,7 +969,7 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         "benchmark": bench,
         "market_regime": sector_rotation_payload.get("market_regime", {}),
         "rs_universe": sector_rotation_payload.get("rs_universe", {}),
-        "leading_sectors": leading_sectors[:6],
+        "leading_sectors": leading_sectors[:8],
         "lagging_sectors": lagging_sectors[:5],
         "enter_now": enter_now,
         "wait_pullback": wait_pullback,
