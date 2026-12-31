@@ -363,10 +363,23 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
     if not qualified:
         return qualified, [], {}, {"sectors": [], "benchmark": {"nifty_1d": 0.0, "nifty_1w": 0.0}}
 
-    # 2. Fetch Nifty 50 1D/1W/3M return benchmark once for exact RS & rotation alpha
+    # 2. Fetch Nifty 50 1D/1W/3M return & Market Regime (21 EMA / 50 DMA / Distribution Days) once
     nifty_day_pct = 0.0
     nifty_week_pct = 0.0
     nifty_roc60 = 0.0
+    market_regime = {
+        "status": "UPTREND UNDER PRESSURE",
+        "badge": "badge-warning",
+        "position_size_multiplier": 0.5,
+        "nifty_close": 0.0,
+        "nifty_1d_pct": 0.0,
+        "nifty_1w_pct": 0.0,
+        "nifty_3m_pct": 0.0,
+        "nifty_ema21": 0.0,
+        "nifty_dma50": 0.0,
+        "dist_days_20d": 0,
+        "guidance": "Use cautious 0.5% risk until Nifty 50 confirms strength above its 21 EMA & 50 DMA.",
+    }
     try:
         import requests
         r_idx = requests.get(
@@ -377,7 +390,10 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
         if r_idx.status_code == 200:
             res_list = (r_idx.json().get("chart") or {}).get("result") or []
             if res_list:
-                q_closes = [c for c in ((res_list[0].get("indicators") or {}).get("quote") or [{}])[0].get("close", []) if c is not None]
+                q_obj = (res_list[0].get("indicators") or {}).get("quote") or [{}]
+                raw_closes = q_obj[0].get("close", [])
+                raw_vols = q_obj[0].get("volume", [])
+                q_closes = [c for c in raw_closes if c is not None]
                 if len(q_closes) >= 2:
                     n_curr = float(q_closes[-1])
                     n_prev = float(q_closes[-2])
@@ -388,10 +404,58 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
                         nifty_week_pct = round(((n_curr / n_wbase) - 1.0) * 100.0, 2)
                 if len(q_closes) >= 61 and float(q_closes[-61]) > 0:
                     nifty_roc60 = round(((float(q_closes[-1]) / float(q_closes[-61])) - 1.0) * 100.0, 2)
+                if len(q_closes) >= 55:
+                    s_nifty = pd.Series(q_closes, dtype=float)
+                    n_ema21 = float(s_nifty.ewm(span=21, adjust=False).mean().iloc[-1])
+                    n_dma50 = float(s_nifty.tail(50).mean())
+                    n_curr = float(s_nifty.iloc[-1])
+                    dist_days = 0
+                    if len(raw_vols) == len(raw_closes):
+                        pairs = [(c, v) for c, v in zip(raw_closes, raw_vols) if c is not None and v is not None]
+                        for idx_d in range(max(1, len(pairs) - 20), len(pairs)):
+                            c_now, v_now = pairs[idx_d]
+                            c_prev, v_prev = pairs[idx_d - 1]
+                            if c_prev > 0 and ((c_now / c_prev) - 1.0) <= -0.0025 and v_now > v_prev:
+                                dist_days += 1
+                    if n_curr > n_ema21 and n_curr > n_dma50 and n_ema21 >= n_dma50 * 0.995 and dist_days <= 5:
+                        r_stat = "CONFIRMED UPTREND"
+                        r_badge = "badge-success"
+                        r_mult = 1.0
+                        r_guide = (
+                            f"Nifty ₹{n_curr:,.0f} is above 21 EMA (₹{n_ema21:,.0f}) & 50 DMA (₹{n_dma50:,.0f}) "
+                            f"with {dist_days} dist. days. Full 1.0% risk green light for Top 1–2 Sector Leaders."
+                        )
+                    elif n_curr >= n_dma50:
+                        r_stat = "UPTREND UNDER PRESSURE"
+                        r_badge = "badge-warning"
+                        r_mult = 0.5
+                        r_guide = (
+                            f"Nifty ₹{n_curr:,.0f} holds 50 DMA (₹{n_dma50:,.0f}) but is near/below 21 EMA (₹{n_ema21:,.0f}) "
+                            f"({dist_days} dist. days). Cut size to 0.5x and demand Institutional Vol >= 1.3x + 3M RS > 0."
+                        )
+                    else:
+                        r_stat = "MARKET CORRECTION (CAUTION)"
+                        r_badge = "badge-danger"
+                        r_mult = 0.25
+                        r_guide = (
+                            f"Nifty ₹{n_curr:,.0f} is BELOW 50 DMA (₹{n_dma50:,.0f}). O'Neil/Minervini Rule: "
+                            "Protect cash! Avoid fresh Step 3 entries or use 0.25x pilot size only on #1 RS leaders."
+                        )
+                    market_regime = {
+                        "status": r_stat,
+                        "badge": r_badge,
+                        "position_size_multiplier": r_mult,
+                        "nifty_close": round(n_curr, 2),
+                        "nifty_1d_pct": nifty_day_pct,
+                        "nifty_1w_pct": nifty_week_pct,
+                        "nifty_3m_pct": nifty_roc60,
+                        "nifty_ema21": round(n_ema21, 2),
+                        "nifty_dma50": round(n_dma50, 2),
+                        "dist_days_20d": dist_days,
+                        "guidance": r_guide,
+                    }
     except Exception:
-        nifty_day_pct = 0.0
-        nifty_week_pct = 0.0
-        nifty_roc60 = 0.0
+        pass
 
     # 3. Assign Industry + RS vs Nifty + RS Rating (81-99)
     n = len(qualified)
@@ -651,6 +715,7 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
             "total_up_week": sum(1 for s in qualified if float(s.get("week_chg_pct", 0.0) or 0.0) > 0),
             "total_universe": len(qualified),
         },
+        "market_regime": market_regime,
         "top_daily_sector": by_daily_rot[0] if by_daily_rot else None,
         "top_weekly_sector": by_weekly_rot[0] if by_weekly_rot else None,
         "sectors": by_daily_rot,
@@ -736,7 +801,14 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         vol_r = float(q.get("volume_ratio") or 1.0)
         st_dir_bull = "bullish" in str(q.get("supertrend_direction") or "").lower()
         st_val = float(q.get("supertrend") or cmp_p * 0.94)
+        ema21_v = float(q.get("ema21") or 0.0)
         ema50_v = float(q.get("main_ema") or q.get("dma50") or cmp_p * 0.95)
+        if ema21_v <= 0:
+            ema21_v = round(cmp_p * 0.98, 2)
+        dist_21_pct = round(((cmp_p - ema21_v) / ema21_v) * 100.0, 2) if ema21_v > 0 else 0.0
+        rs_3m_alpha = round(float(q.get("rs_vs_nifty_3m") or 0.0), 2)
+        is_pos_3m = bool(rs_3m_alpha > 0)
+        is_inst_vol = bool(vol_r >= 1.3)
         hard_sl = round(max(cmp_p * 0.94, st_val if (st_dir_bull and st_val < cmp_p) else cmp_p * 0.94), 2)
         risk_pct = round(((cmp_p - hard_sl) / cmp_p) * 100.0, 2)
         t1 = round(cmp_p * 1.15, 2)
@@ -746,11 +818,14 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         entry_score = round(
             rs_val
             + (12.0 if is_dual_sec else 4.0)
+            + (6.0 if is_pos_3m else -6.0)
+            + (5.0 if is_inst_vol else 0.0)
             + (8.0 if gap_52 <= 5.0 else (4.0 if gap_52 <= 10.0 else 0.0))
             + (5.0 if st_dir_bull else -15.0)
             + min(vol_r * 2.0, 8.0),
             1,
         )
+        pullback_target = round(ema21_v if (0 < ema21_v < cmp_p) else cmp_p * 0.975, 2)
 
         card = {
             "symbol": q["symbol"],
@@ -766,18 +841,23 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
             "roc20": float(q.get("roc20") or 0.0),
             "roc60": float(q.get("roc60") or 0.0),
             "rs_rating": rs_val,
+            "rs_vs_nifty_3m": rs_3m_alpha,
+            "is_positive_3m_rs": is_pos_3m,
+            "is_inst_vol": is_inst_vol,
             "pct_from_52w_high": gap_52,
             "rsi14": rsi_v,
             "volume_ratio": vol_r,
             "supertrend": round(st_val, 2),
             "supertrend_bullish": st_dir_bull,
+            "ema21": round(ema21_v, 2),
+            "dist_from_ema21_pct": dist_21_pct,
             "ema50": round(ema50_v, 2),
             "hard_sl": hard_sl,
             "risk_pct": risk_pct,
             "target1": t1,
             "target2": t2,
             "max_chase_price": round(cmp_p * 1.03, 2),
-            "pullback_zone": round(ema50_v if ema50_v < cmp_p else cmp_p * 0.96, 2),
+            "pullback_zone": pullback_target,
             "playbook_score": entry_score,
             "roce": (q.get("fundamentals") or {}).get("roce", 0.0),
         }
@@ -785,7 +865,7 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         if st_dir_bull and rs_val >= 84 and (day_p > 4.5 or rsi_v > 71.0):
             card["playbook_bucket"] = "WAIT_PULLBACK"
             card["playbook_action"] = "WAIT FOR 21 EMA PULLBACK (EXTENDED)"
-            card["playbook_reason"] = f"Already extended (+{day_p}% 1D, RSI {rsi_v}) in leading {sec_name}. Avoid chasing tops — stalk pullback toward ₹{card['pullback_zone']:,.1f}."
+            card["playbook_reason"] = f"Already extended (+{day_p}% 1D, RSI {rsi_v}, +{dist_21_pct}% vs 21 EMA) in leading {sec_name}. Stalk pullback toward 21 EMA ₹{pullback_target:,.1f}."
             wait_pullback.append(card)
         elif st_dir_bull and rs_val >= 84 and gap_52 <= 12.0 and -1.5 <= day_p <= 4.5 and rsi_v <= 71.0:
             card["playbook_bucket"] = "ENTER_NOW"
@@ -801,21 +881,56 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
             card["playbook_reason"] = f"RS {rs_val}/100 in leading {sec_name}; wait for clean trigger above Supertrend / 52W high coil."
             watch_base.append(card)
 
-    enter_now.sort(key=lambda x: (1 if x["sector_dual_confirmed"] else 0, x["rs_rating"], -x["pct_from_52w_high"], x["volume_ratio"]), reverse=True)
-    wait_pullback.sort(key=lambda x: (x["rs_rating"], x["day_chg_pct"]), reverse=True)
+    def _assign_sector_ranks(bucket_list: list):
+        by_sec = {}
+        for item in bucket_list:
+            by_sec.setdefault(item["sector"], []).append(item)
+        for _, grp in by_sec.items():
+            grp.sort(
+                key=lambda x: (
+                    1 if x["is_positive_3m_rs"] else 0,
+                    x["rs_rating"],
+                    1 if x["is_inst_vol"] else 0,
+                    x["rs_vs_nifty_3m"],
+                    x["volume_ratio"],
+                    -x["pct_from_52w_high"],
+                ),
+                reverse=True,
+            )
+            for idx_r, st in enumerate(grp, 1):
+                st["sector_rank"] = idx_r
+                st["is_top2_sector_leader"] = (idx_r <= 2)
+
+    _assign_sector_ranks(enter_now)
+    _assign_sector_ranks(wait_pullback)
+
+    enter_now.sort(
+        key=lambda x: (
+            1 if x["is_top2_sector_leader"] else 0,
+            1 if x["sector_dual_confirmed"] else 0,
+            1 if x["is_positive_3m_rs"] else 0,
+            x["rs_rating"],
+            1 if x["is_inst_vol"] else 0,
+            -x["pct_from_52w_high"],
+            x["volume_ratio"],
+        ),
+        reverse=True,
+    )
+    wait_pullback.sort(key=lambda x: (1 if x["is_top2_sector_leader"] else 0, x["rs_rating"], x["day_chg_pct"]), reverse=True)
     watch_base.sort(key=lambda x: (x["rs_rating"], -x["pct_from_52w_high"]), reverse=True)
 
     return {
         "benchmark": bench,
+        "market_regime": sector_rotation_payload.get("market_regime", {}),
         "leading_sectors": leading_sectors[:6],
         "lagging_sectors": lagging_sectors[:5],
         "enter_now": enter_now,
         "wait_pullback": wait_pullback,
         "watch_base": watch_base[:25],
         "rules": [
-            "1. Sector First (O'Neil & Weinstein): Trade ONLY top Leading Sectors with positive Alpha vs Nifty & >= 50% breadth.",
-            "2. Enter Coiled RS >= 84 Leaders (Minervini): Buy within 12% of 52W High when Supertrend is Bullish & 1D move isn't >+4.5% extended.",
-            "3. Never Chase Extended Spikes (Livermore/Darvas): Put +5% runners / RSI > 71 on Wait-for-21-EMA-Pullback alert.",
+            "1. Sector + Regime First (O'Neil & Weinstein): Respect Nifty 50 Regime above; trade ONLY top Leading Sectors with >= 50% breadth.",
+            "2. Focus Top 1–2 Sector Leaders (Livermore): Don't dilute into rank #3+ sympathy peers; demand 3M RS Alpha > 0 & Inst. Vol >= 1.3x.",
+            "3. Never Chase Extended Spikes (Minervini): Keep Step 3 capped at +4.5% / RSI <= 71; stalk Step 4 runners back to true 21 EMA.",
             "4. Cut Weeds, Trail Flowers: Exit Portfolio holdings if NOT in RS > 80 AND broken below 21 EMA / Supertrend Red.",
         ],
     }
@@ -837,11 +952,16 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
             if (time.time() - mtime) < 300: # 5 min cache
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
                     cached_data = json.load(f)
+                    pb_cache = cached_data.get("rs_playbook") or {}
+                    enter_sample = pb_cache.get("enter_now") or []
+                    has_v2_fields = bool(pb_cache.get("market_regime")) and (
+                        len(enter_sample) == 0 or ("sector_rank" in enter_sample[0] and "ema21" in enter_sample[0])
+                    )
                     if (
                         cached_data.get("signals")
                         and cached_data.get("industry_leaders")
                         and cached_data.get("sector_rotation")
-                        and cached_data.get("rs_playbook")
+                        and has_v2_fields
                         and cached_data.get("strategy") == "Relative Strength > 80"
                         and cached_data.get("min_avg_volume") == MIN_RS_AVG_VOLUME
                     ):

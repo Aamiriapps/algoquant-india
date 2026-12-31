@@ -215,7 +215,8 @@ def enrich_momentum_stock(stock: dict) -> dict:
         else:
             curr_close = latest_close if latest_close > 0 else screener_cmp
         
-        # 50 DMA and 200 DMA
+        # 21 EMA, 50 DMA and 200 DMA
+        ema21 = safe_num(df['close'].ewm(span=21, adjust=False).mean().iloc[-1], curr_close * 0.98, 2)
         dma50 = safe_num(df['close'].tail(50).mean() if len(df) >= 50 else df['close'].mean(), curr_close * 0.96, 2)
         dma200 = safe_num(df['close'].tail(200).mean() if len(df) >= 200 else (screener_dma200 or curr_close * 0.85), curr_close * 0.85, 2)
         
@@ -254,6 +255,7 @@ def enrich_momentum_stock(stock: dict) -> dict:
     else:
         # Fallback using live Screener.in numbers directly
         curr_close = screener_cmp
+        ema21 = round(curr_close * 0.98, 2)
         dma50 = round(curr_close * 0.96, 2)
         dma200 = screener_dma200 if screener_dma200 > 0 else round(curr_close * 0.85, 2)
         curr_st = round(curr_close * 0.94, 2)
@@ -341,6 +343,7 @@ def enrich_momentum_stock(stock: dict) -> dict:
         "current_price": round(curr_close, 2),
         "main_ema": round(dma50, 2),
         "main_ema_name": "50 DMA",
+        "ema21": round(ema21, 2),
         "ema200": round(dma200, 2),
         "dma50": round(dma50, 2),
         "dma200": round(dma200, 2),

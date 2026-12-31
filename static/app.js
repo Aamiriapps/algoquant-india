@@ -14,6 +14,9 @@ const state = {
     rsPlaybook: null,
     rsPlaybookSector: 'ALL',
     rsPlaybookBucket: 'ALL',
+    rsPlaybookTop2Only: true,      // Step 3 toggle: show only Top 1–2 leaders per sector (hide rank #3+ peers)
+    rsPlaybookPos3mOnly: false,    // Toggle: require rs_vs_nifty_3m > 0
+    rsPlaybookInstVolOnly: false,  // Toggle: require volume_ratio >= 1.3x
     rsPlaybookPortfolioId: null,   // null = follow portfolioState.activePortfolioId, 'ALL' = all portfolios, or specific portfolio_id
     rsPlaybookPortfolioCache: {},  // { [portfolio_id]: apiResponse }
     rsPlaybookPortfolioLoading: false,
@@ -1015,6 +1018,7 @@ function renderBloomingIndustries() {
 function renderRsPlaybookScreener() {
     const pb = state.rsPlaybook || {};
     const bench = pb.benchmark || {};
+    const regime = pb.market_regime || {};
     const leadingSecs = pb.leading_sectors || [];
     const laggingSecs = pb.lagging_sectors || [];
     const enterAll = pb.enter_now || [];
@@ -1022,10 +1026,19 @@ function renderRsPlaybookScreener() {
     const rules = pb.rules || [];
     el.emptyState.classList.add('hidden');
 
-    const filterRows = (rows) => {
+    const filterRows = (rows, applyTop2) => {
         let out = [...rows];
         if (state.rsPlaybookSector && state.rsPlaybookSector !== 'ALL') {
             out = out.filter(x => x.sector === state.rsPlaybookSector);
+        }
+        if (state.rsPlaybookPos3mOnly) {
+            out = out.filter(x => Number(x.rs_vs_nifty_3m || 0) > 0);
+        }
+        if (state.rsPlaybookInstVolOnly) {
+            out = out.filter(x => Number(x.volume_ratio || 0) >= 1.3);
+        }
+        if (applyTop2) {
+            out = out.filter(x => Number(x.sector_rank || 99) <= 2);
         }
         if (state.searchQuery) {
             out = out.filter(x =>
@@ -1037,8 +1050,12 @@ function renderRsPlaybookScreener() {
         return out;
     };
 
-    const enterList = filterRows(enterAll);
-    const pullbackList = filterRows(pullbackAll);
+    const enterBaseList = filterRows(enterAll, false);
+    const enterList = filterRows(enterAll, Boolean(state.rsPlaybookTop2Only));
+    const pullbackList = filterRows(pullbackAll, false);
+    const top2EnterCount = enterAll.filter(x => Number(x.sector_rank || 99) <= 2).length;
+    const pos3mEnterCount = enterAll.filter(x => Number(x.rs_vs_nifty_3m || 0) > 0).length;
+    const instVolEnterCount = enterAll.filter(x => Number(x.volume_ratio || 0) >= 1.3).length;
 
     // Ensure all portfolios list is loaded so user can select any portfolio inside RS Playbook
     const allPorts = portfolioState.allPortfolios || [];
@@ -1144,15 +1161,39 @@ function renderRsPlaybookScreener() {
 
     let html = `
         <div class="zanger-top-suite">
+            ${regime.status ? `
+                <div class="zanger-regime-bar" style="margin-bottom:0.75rem;">
+                    <div class="zanger-regime-left">
+                        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                            <span class="badge ${regime.badge || 'badge-warning'}"><i class="fa-solid fa-gauge-high"></i> NIFTY 50 REGIME: ${escHtml(regime.status)}</span>
+                            ${regime.nifty_close ? `
+                                <span style="font-family:var(--font-mono); font-size:0.8rem; color:#fff;">
+                                    NIFTY: <strong>₹${Number(regime.nifty_close).toLocaleString('en-IN')}</strong>
+                                    (1D: <strong class="${(regime.nifty_1d_pct || 0) >= 0 ? 'text-green' : 'text-red'}">${(regime.nifty_1d_pct || 0) >= 0 ? '+' : ''}${regime.nifty_1d_pct}%</strong>,
+                                    3M: <strong class="${(regime.nifty_3m_pct || 0) >= 0 ? 'text-green' : 'text-red'}">${(regime.nifty_3m_pct || 0) >= 0 ? '+' : ''}${regime.nifty_3m_pct || 0}%</strong>)
+                                    &bull; 21 EMA: ₹${Number(regime.nifty_ema21 || 0).toLocaleString('en-IN')}
+                                    &bull; 50 DMA: ₹${Number(regime.nifty_dma50 || 0).toLocaleString('en-IN')}
+                                    &bull; Dist Days (20D): <strong>${regime.dist_days_20d || 0}</strong>
+                                </span>
+                            ` : ''}
+                        </div>
+                        <div class="zanger-regime-guide">
+                            <i class="fa-solid fa-shield-halved text-gold"></i> <strong>Masters Size Rule (${regime.position_size_multiplier || 0.5}x):</strong> ${escHtml(regime.guidance || '')}
+                        </div>
+                    </div>
+                </div>
+            ` : ''}
             <div class="rs-rot-benchbar">
                 <div class="rs-rot-bench-items">
                     <span><i class="fa-solid fa-chess-queen text-gold"></i> <strong>Nifty 1D:</strong> <strong class="${(bench.nifty_1d || 0) >= 0 ? 'text-green' : 'text-red'}">${(bench.nifty_1d || 0) >= 0 ? '+' : ''}${bench.nifty_1d || 0}%</strong></span>
                     <span>&bull;</span>
                     <span><strong>Nifty 1W:</strong> <strong class="${(bench.nifty_1w || 0) >= 0 ? 'text-green' : 'text-red'}">${(bench.nifty_1w || 0) >= 0 ? '+' : ''}${bench.nifty_1w || 0}%</strong></span>
                     <span>&bull;</span>
-                    <span><i class="fa-solid fa-bolt text-green"></i> <strong>Enter Now (Coiled Leaders):</strong> <strong class="text-green">${enterAll.length}</strong></span>
+                    <span><strong>Nifty 3M:</strong> <strong class="${(bench.nifty_3m || 0) >= 0 ? 'text-green' : 'text-red'}">${(bench.nifty_3m || 0) >= 0 ? '+' : ''}${bench.nifty_3m || 0}%</strong></span>
                     <span>&bull;</span>
-                    <span><i class="fa-solid fa-clock text-amber"></i> <strong>Wait Pullback (Extended):</strong> <strong class="text-amber">${pullbackAll.length}</strong></span>
+                    <span><i class="fa-solid fa-bolt text-green"></i> <strong>Enter Now:</strong> <strong class="text-green">${enterList.length}</strong>${state.rsPlaybookTop2Only ? ` <small class="text-muted">(Top 1-2/Sec of ${enterAll.length})</small>` : ''}</span>
+                    <span>&bull;</span>
+                    <span><i class="fa-solid fa-clock text-amber"></i> <strong>Wait 21 EMA Pullback:</strong> <strong class="text-amber">${pullbackList.length}</strong></span>
                     <span>&bull;</span>
                     <span><i class="fa-solid fa-triangle-exclamation text-red"></i> <strong>${escHtml(portName)} RS Exits:</strong> <strong class="text-red">${rsExits.length}</strong> Exit / <strong class="text-amber">${rsCautions.length}</strong> Caution</span>
                 </div>
@@ -1169,6 +1210,8 @@ function renderRsPlaybookScreener() {
                     <button class="pill ${state.rsPlaybookBucket === 'ALL' ? 'active' : ''}" data-rspb="ALL">All (${enterList.length + pullbackList.length})</button>
                     <button class="pill pill-12q ${state.rsPlaybookBucket === 'ENTER' ? 'active' : ''}" data-rspb="ENTER"><i class="fa-solid fa-bolt"></i> Enter Now Only (${enterList.length})</button>
                     <button class="pill ${state.rsPlaybookBucket === 'PULLBACK' ? 'active' : ''}" data-rspb="PULLBACK"><i class="fa-solid fa-clock"></i> Wait 21 EMA Pullback (${pullbackList.length})</button>
+                    <button class="pill ${state.rsPlaybookPos3mOnly ? 'active' : ''}" id="btn-rspb-pos3m" title="Require positive 3-Month RS Alpha vs Nifty 50 (fresh quarterly leadership)"><i class="fa-solid fa-arrow-trend-up"></i> 3M RS Alpha &gt; 0 Only (${pos3mEnterCount})</button>
+                    <button class="pill ${state.rsPlaybookInstVolOnly ? 'active' : ''}" id="btn-rspb-instvol" title="Require Institutional Volume surge >= 1.3x 20-day average"><i class="fa-solid fa-building-columns"></i> Inst. Vol &ge; 1.3x (${instVolEnterCount})</button>
                 </div>
                 ${state.rsPlaybookSector !== 'ALL' ? `<button class="btn btn-secondary btn-xs" id="btn-rspb-clear-sec">Clear Sector: ${escHtml(state.rsPlaybookSector)} &times;</button>` : ''}
             </div>
@@ -1280,9 +1323,9 @@ function renderRsPlaybookScreener() {
         </div>
     `;
 
-    const renderPlaybookTable = (title, subtitle, clsCard, clsHdr, iconHtml, rows, isPullback) => `
+    const renderPlaybookTable = (title, subtitle, clsCard, clsHdr, iconHtml, rows, isPullback, headerExtraHtml = '') => `
         <div class="vivek-section-card ${clsCard}" style="margin-bottom:1.15rem;">
-            <div class="vivek-section-header ${clsHdr}">
+            <div class="vivek-section-header ${clsHdr}" style="flex-wrap:wrap; gap:0.6rem;">
                 <div class="vivek-section-title-wrap">
                     ${iconHtml}
                     <div>
@@ -1290,6 +1333,7 @@ function renderRsPlaybookScreener() {
                         <div style="font-size:0.75rem; color:var(--text-secondary);">${escHtml(subtitle)}</div>
                     </div>
                 </div>
+                ${headerExtraHtml}
             </div>
             ${rows.length === 0 ? `
                 <div style="padding:1.2rem; text-align:center; color:var(--text-muted); font-size:0.84rem;">No stocks in this bucket match active filters.</div>
@@ -1300,38 +1344,49 @@ function renderRsPlaybookScreener() {
                             <tr>
                                 <th>#</th>
                                 <th>Stock &amp; Leading Sector</th>
-                                <th>RS</th>
+                                <th>RS &amp; 3M Alpha</th>
                                 <th>CMP (₹)</th>
                                 <th>1D / 1W %</th>
                                 <th>52W Gap</th>
-                                <th>RSI / Vol</th>
-                                <th>${isPullback ? 'Wait Pullback Zone' : 'Entry / Hard SL (-6%)'}</th>
+                                <th>RSI / Inst. Vol</th>
+                                <th>${isPullback ? 'True 21 EMA Pullback' : 'Entry / Hard SL (-6%)'}</th>
                                 <th>T1 (+15%) / T2 (+25%)</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            ${rows.map((st, i) => `
+                            ${rows.map((st, i) => {
+                                const rs3m = Number(st.rs_vs_nifty_3m || 0);
+                                const volR = Number(st.volume_ratio || 1);
+                                const isInst = volR >= 1.3;
+                                const sRank = Number(st.sector_rank || 1);
+                                const rankBadge = sRank === 1
+                                    ? '<span class="badge badge-gold" style="font-size:0.58rem;">#1 LEADER</span>'
+                                    : (sRank === 2 ? '<span class="badge badge-cyan" style="font-size:0.58rem;">#2 LEADER</span>' : `<span class="badge badge-neutral" style="font-size:0.58rem;">#${sRank} PEER</span>`);
+                                return `
                                 <tr class="${!isPullback ? 'vivek-row-12q' : ''}">
                                     <td><strong>${i + 1}</strong></td>
                                     <td>
-                                        <strong>${escHtml(st.symbol)}</strong>
+                                        <strong>${escHtml(st.symbol)}</strong> ${rankBadge}
                                         <small class="rs-row-name">${escHtml(st.name)} &bull; <span class="text-cyan">${escHtml(st.sector)}</span> ${st.sector_dual_confirmed ? '<span class="badge badge-success" style="font-size:0.58rem;">DUAL</span>' : ''}</small>
                                     </td>
-                                    <td><span class="badge badge-success" style="font-size:0.7rem;">${st.rs_rating}</span></td>
+                                    <td style="white-space:nowrap;">
+                                        <span class="badge badge-success" style="font-size:0.7rem;">RS ${st.rs_rating}</span>
+                                        <small class="rs-row-name">3M vs Nifty: <strong class="${rs3m > 0 ? 'text-green' : 'text-red'}">${rs3m >= 0 ? '+' : ''}${rs3m}%</strong></small>
+                                    </td>
                                     <td>₹${Number(st.current_price || 0).toLocaleString('en-IN')}</td>
                                     <td style="white-space:nowrap;">
                                         <span class="${st.day_chg_pct >= 0 ? 'text-green' : 'text-red'}"><strong>${st.day_chg_pct >= 0 ? '+' : ''}${st.day_chg_pct}%</strong></span>
                                         <small class="rs-row-name">1W: <strong class="${st.week_chg_pct >= 0 ? 'text-green' : 'text-red'}">${st.week_chg_pct >= 0 ? '+' : ''}${st.week_chg_pct}%</strong></small>
                                     </td>
                                     <td>-${st.pct_from_52w_high}%</td>
-                                    <td style="font-size:0.75rem;">
+                                    <td style="font-size:0.75rem; white-space:nowrap;">
                                         <div>RSI: <strong>${st.rsi14}</strong></div>
-                                        <div>Vol: <strong class="${st.volume_ratio >= 1.4 ? 'text-gold' : ''}">${st.volume_ratio}x</strong></div>
+                                        <div>Vol: <strong class="${isInst ? 'text-gold' : ''}">${volR}x</strong> ${isInst ? '<span class="badge badge-gold" style="font-size:0.56rem;">INST. VOL</span>' : ''}</div>
                                     </td>
                                     <td style="font-size:0.75rem; white-space:nowrap;">
                                         ${isPullback
-                                            ? `<div class="text-amber"><strong>Pullback: ₹${Number(st.pullback_zone || 0).toLocaleString('en-IN')}</strong></div><div>Hard SL: <span class="text-red">₹${Number(st.hard_sl || 0).toLocaleString('en-IN')}</span></div>`
+                                            ? `<div class="text-amber"><strong>21 EMA: ₹${Number(st.pullback_zone || 0).toLocaleString('en-IN')}</strong> <small>(+${Number(st.dist_from_ema21_pct || 0)}% ext)</small></div><div>Hard SL: <span class="text-red">₹${Number(st.hard_sl || 0).toLocaleString('en-IN')}</span></div>`
                                             : `<div class="text-green"><strong>Max Buy: ₹${Number(st.max_chase_price || 0).toLocaleString('en-IN')}</strong></div><div>SL: <strong class="text-red">₹${Number(st.hard_sl || 0).toLocaleString('en-IN')}</strong> (-${st.risk_pct}%)</div>`
                                         }
                                     </td>
@@ -1345,7 +1400,7 @@ function renderRsPlaybookScreener() {
                                         <button class="btn btn-gold btn-xs btn-rspb-watch" data-symbol="${escHtml(st.symbol)}" data-price="${isPullback ? st.pullback_zone : st.current_price}" data-sl="${st.hard_sl}" data-t1="${st.target1}" data-t2="${st.target2}" data-sector="${escHtml(st.sector)}" data-rs="${st.rs_rating}" title="Add to ${escHtml(saveTargetName)} Watchlist"><i class="fa-solid fa-bookmark"></i></button>
                                     </td>
                                 </tr>
-                            `).join('')}
+                            `;}).join('')}
                         </tbody>
                     </table>
                 </div>
@@ -1354,21 +1409,31 @@ function renderRsPlaybookScreener() {
     `;
 
     if (state.rsPlaybookBucket === 'ALL' || state.rsPlaybookBucket === 'ENTER') {
+        const step3ToggleHtml = `
+            <div class="rs-step-toggles">
+                <button type="button" class="pill ${state.rsPlaybookTop2Only ? 'active pill-12q' : ''}" id="btn-rspb-top2-toggle" title="Hide Rank #3+ sympathy peers and show only the Top 1–2 leaders per sector">
+                    <i class="fa-solid fa-crown"></i> Top 1–2 Leaders Per Sector Only (${top2EnterCount}/${enterBaseList.length})
+                </button>
+            </div>
+        `;
         html += renderPlaybookTable(
             'Step 3 — Stocks to ENTER NOW (Coiled Leaders in Top Rotating Sectors)',
-            'RS >= 84, Supertrend Bullish, within 12% of 52W High, not extended (+4.5% cap) — highest-probability RS entries',
+            state.rsPlaybookTop2Only
+                ? 'Showing ONLY Top 1–2 Leaders per leading sector (Rank #3+ sympathy peers hidden) — RS >= 84, Supertrend Bullish, <= 12% below 52W High'
+                : 'Showing ALL ranks in Top Leading Sectors — RS >= 84, Supertrend Bullish, <= 12% below 52W High, not extended (+4.5% cap)',
             'nonpsu-card',
             'non-psu',
             '<i class="fa-solid fa-bolt text-green" style="font-size:1.1rem;"></i>',
             enterList,
-            false
+            false,
+            step3ToggleHtml
         );
     }
 
     if (state.rsPlaybookBucket === 'ALL' || state.rsPlaybookBucket === 'PULLBACK') {
         html += renderPlaybookTable(
-            'Step 4 — Extended Sector Leaders (DO NOT CHASE — Wait for 21 EMA / Base Pullback)',
-            'Already up > +4.5% today or RSI > 71 — stalk pullback toward support instead of buying vertical spikes',
+            'Step 4 — Extended Sector Leaders (DO NOT CHASE — Wait for True 21 EMA Pullback)',
+            'Already up > +4.5% today or RSI > 71 — stalk pullback directly to each stock\'s live 21 EMA instead of buying vertical spikes',
             'v40-card',
             'v40',
             '<i class="fa-solid fa-clock text-amber" style="font-size:1.1rem;"></i>',
@@ -1378,6 +1443,30 @@ function renderRsPlaybookScreener() {
     }
 
     el.signalsContainer.innerHTML = html;
+
+    const top2Btn = document.getElementById('btn-rspb-top2-toggle');
+    if (top2Btn) {
+        top2Btn.addEventListener('click', () => {
+            state.rsPlaybookTop2Only = !state.rsPlaybookTop2Only;
+            renderRsPlaybookScreener();
+        });
+    }
+
+    const pos3mBtn = document.getElementById('btn-rspb-pos3m');
+    if (pos3mBtn) {
+        pos3mBtn.addEventListener('click', () => {
+            state.rsPlaybookPos3mOnly = !state.rsPlaybookPos3mOnly;
+            renderRsPlaybookScreener();
+        });
+    }
+
+    const instVolBtn = document.getElementById('btn-rspb-instvol');
+    if (instVolBtn) {
+        instVolBtn.addEventListener('click', () => {
+            state.rsPlaybookInstVolOnly = !state.rsPlaybookInstVolOnly;
+            renderRsPlaybookScreener();
+        });
+    }
 
     el.signalsContainer.querySelectorAll('[data-rssec]').forEach(box => {
         box.addEventListener('click', () => {

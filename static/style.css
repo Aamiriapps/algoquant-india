@@ -4845,6 +4845,19 @@ body {
     color: var(--text-secondary);
 }
 
+.badge-gold {
+    background: rgba(251, 191, 36, 0.16);
+    color: #fbbf24;
+    border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.rs-step-toggles {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
 
 
 
