@@ -17,6 +17,8 @@ const state = {
     rsPlaybookTop2Only: true,      // Step 3 toggle: show only Top 1–2 leaders per sector (hide rank #3+ peers)
     rsPlaybookPos3mOnly: false,    // Toggle: require rs_vs_nifty_3m > 0
     rsPlaybookInstVolOnly: false,  // Toggle: require volume_ratio >= 1.3x
+    rsPlaybookTierOnly: false,     // Toggle: require STRONGEST (A+) or STRONG (A) multi-stock sector
+    rsPlaybookIncludeNiche: false, // Toggle: hide 1–2 stock Niche groups by default so major sectors lead Step 3
     rsPlaybookPortfolioId: null,   // null = follow portfolioState.activePortfolioId, 'ALL' = all portfolios, or specific portfolio_id
     rsPlaybookPortfolioCache: {},  // { [portfolio_id]: apiResponse }
     rsPlaybookPortfolioLoading: false,
@@ -1041,14 +1043,21 @@ function renderRsPlaybookScreener() {
     const regime = pb.market_regime || {};
     const rsUni = pb.rs_universe || {};
     const leadingSecs = pb.leading_sectors || [];
+    const nicheSecs = pb.niche_sectors || [];
     const laggingSecs = pb.lagging_sectors || [];
     const enterAll = pb.enter_now || [];
     const pullbackAll = pb.wait_pullback || [];
     const rules = pb.rules || [];
     el.emptyState.classList.add('hidden');
 
-    const filterRows = (rows, { applyTop2 = false, ignorePos3m = false, ignoreInstVol = false } = {}) => {
+    const filterRows = (rows, { applyTop2 = false, ignorePos3m = false, ignoreInstVol = false, ignoreTier = false, ignoreNiche = false } = {}) => {
         let out = [...rows];
+        if (!ignoreNiche && !state.rsPlaybookIncludeNiche) {
+            out = out.filter(x => !x.is_niche_sector);
+        }
+        if (!ignoreTier && state.rsPlaybookTierOnly) {
+            out = out.filter(x => Number(x.sector_tier_rank || 0) >= 2);
+        }
         if (state.rsPlaybookSector && state.rsPlaybookSector !== 'ALL') {
             out = out.filter(x => x.sector === state.rsPlaybookSector);
         }
@@ -1077,6 +1086,8 @@ function renderRsPlaybookScreener() {
     const top2EnterCount = enterBaseList.filter(x => Number(x.sector_rank || 99) <= 2).length;
     const pos3mEnterCount = filterRows(enterAll, { applyTop2: Boolean(state.rsPlaybookTop2Only), ignorePos3m: true }).filter(x => Number(x.rs_vs_nifty_3m || 0) > 0).length;
     const instVolEnterCount = filterRows(enterAll, { applyTop2: Boolean(state.rsPlaybookTop2Only), ignoreInstVol: true }).filter(x => Number(x.volume_ratio || 0) >= 1.3).length;
+    const tierAEnterCount = filterRows(enterAll, { applyTop2: Boolean(state.rsPlaybookTop2Only), ignoreTier: true }).filter(x => Number(x.sector_tier_rank || 0) >= 2).length;
+    const nicheEnterCount = enterAll.filter(x => Boolean(x.is_niche_sector)).length;
 
     // Ensure all portfolios list is loaded so user can select any portfolio inside RS Playbook
     const allPorts = portfolioState.allPortfolios || [];
@@ -1231,37 +1242,54 @@ function renderRsPlaybookScreener() {
                     <button class="pill ${state.rsPlaybookBucket === 'ALL' ? 'active' : ''}" data-rspb="ALL">All (${enterList.length + pullbackList.length})</button>
                     <button class="pill pill-12q ${state.rsPlaybookBucket === 'ENTER' ? 'active' : ''}" data-rspb="ENTER"><i class="fa-solid fa-bolt"></i> Enter Now Only (${enterList.length})</button>
                     <button class="pill ${state.rsPlaybookBucket === 'PULLBACK' ? 'active' : ''}" data-rspb="PULLBACK"><i class="fa-solid fa-clock"></i> Wait 21 EMA Pullback (${pullbackList.length})</button>
+                    <button class="pill ${state.rsPlaybookTierOnly ? 'active' : ''}" id="btn-rspb-tier-a" title="Show only STRONGEST (A+) & STRONG (A) major sectors"><i class="fa-solid fa-medal"></i> Strongest / Strong (A+/A) Only (${tierAEnterCount})</button>
                     <button class="pill ${state.rsPlaybookPos3mOnly ? 'active' : ''}" id="btn-rspb-pos3m" title="Require positive 3-Month RS Alpha vs Nifty 50 (fresh quarterly leadership)"><i class="fa-solid fa-arrow-trend-up"></i> 3M RS Alpha &gt; 0 Only (${pos3mEnterCount})</button>
                     <button class="pill ${state.rsPlaybookInstVolOnly ? 'active' : ''}" id="btn-rspb-instvol" title="Require Institutional Volume surge >= 1.3x 20-day average"><i class="fa-solid fa-building-columns"></i> Inst. Vol &ge; 1.3x (${instVolEnterCount})</button>
+                    ${nicheEnterCount > 0 ? `<button class="pill ${state.rsPlaybookIncludeNiche ? 'active' : ''}" id="btn-rspb-niche" title="Include small 1–2 stock Niche sectors inside Step 3/4"><i class="fa-solid fa-seedling"></i> Include Niche 1–2 Stocks (${nicheEnterCount})</button>` : ''}
                 </div>
                 ${state.rsPlaybookSector !== 'ALL' ? `<button class="btn btn-secondary btn-xs" id="btn-rspb-clear-sec">Clear Sector: ${escHtml(state.rsPlaybookSector)} &times;</button>` : ''}
             </div>
         </div>
 
-        <!-- Step 1: Top Leading Sectors vs Avoid Sectors -->
+        <!-- Step 1: Major Multi-Stock Leading Sectors (Rated Strongest/Strong/Moderate) vs Niche (1-2 Stocks) -->
         <div style="margin-bottom:1.1rem;">
             <div style="font-size:0.86rem; font-weight:800; color:#fff; margin-bottom:0.55rem; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.4rem;">
-                <span><i class="fa-solid fa-fire text-green"></i> Step 1 — Leading Sectors Receiving Institutional Money (Click a Sector to Filter)</span>
+                <span><i class="fa-solid fa-fire text-green"></i> Step 1 — Major Leading Sectors (&ge; 3 Stocks, Rated Strongest &rarr; Moderate)</span>
                 ${laggingSecs.length ? `<small style="color:#f87171;">Avoid Lagging: ${laggingSecs.map(l => escHtml(l.sector) + ' (' + (l.week_alpha >= 0 ? '+' : '') + l.week_alpha + '% 1W Alpha)').join(' &bull; ')}</small>` : ''}
             </div>
             <div class="rs-sector-pills-wrap">
                 ${leadingSecs.map(sec => `
-                    <div class="rs-sector-box ${state.rsPlaybookSector === sec.sector ? 'selected' : ''}" data-rssec="${escHtml(sec.sector)}">
-                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; margin-bottom:0.3rem;">
-                            <strong style="font-size:0.84rem; color:#fff;">${escHtml(sec.sector)}</strong>
-                            <span class="badge ${sec.is_dual_confirmed ? 'badge-success' : 'badge-cyan'}" style="font-size:0.62rem;">${sec.is_dual_confirmed ? 'DUAL 1D+1W' : 'LEADING'}</span>
+                    <div class="rs-sector-box rs-tier-${sec.sector_tier_rank >= 3 ? 'aplus' : (sec.sector_tier_rank === 2 ? 'a' : 'b')} ${state.rsPlaybookSector === sec.sector ? 'selected' : ''}" data-rssec="${escHtml(sec.sector)}">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; margin-bottom:0.3rem; flex-wrap:wrap;">
+                            <strong style="font-size:0.84rem; color:#fff;">${escHtml(sec.sector)} <small class="text-muted">(${sec.total_stocks})</small></strong>
+                            <div style="display:flex; align-items:center; gap:0.25rem;">
+                                <span class="badge ${escHtml(sec.sector_badge || 'badge-cyan')}" style="font-size:0.62rem;">${escHtml(sec.sector_rating || 'STRONG')}</span>
+                                <span class="badge badge-neutral" style="font-size:0.6rem;">${sec.strength_score}/100</span>
+                            </div>
                         </div>
                         <div style="font-size:0.74rem; color:var(--text-secondary); display:flex; flex-wrap:wrap; gap:0.5rem;">
-                            <span>1D Alpha: <strong class="text-green">+${sec.day_alpha}%</strong> (${sec.up_today_breadth_pct}% up)</span>
-                            <span>1W Alpha: <strong class="${sec.week_alpha >= 0 ? 'text-green' : 'text-amber'}">${sec.week_alpha >= 0 ? '+' : ''}${sec.week_alpha}%</strong></span>
+                            <span>1W Alpha: <strong class="${sec.week_alpha >= 0 ? 'text-green' : 'text-amber'}">${sec.week_alpha >= 0 ? '+' : ''}${sec.week_alpha}%</strong> (${sec.up_week_breadth_pct}% up)</span>
+                            <span>1D Alpha: <strong class="${sec.day_alpha >= 0 ? 'text-green' : 'text-amber'}">${sec.day_alpha >= 0 ? '+' : ''}${sec.day_alpha}%</strong> (${sec.up_today_breadth_pct}% up)</span>
                         </div>
-                        <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem;">
-                            Leader: <strong class="text-cyan">${escHtml(sec.daily_leader || '--')}</strong>
-                            ${sec.next_mover ? ` &bull; Coiled: <strong class="text-gold">${escHtml(sec.next_mover)}</strong>` : ''}
+                        <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem; display:flex; justify-content:space-between; gap:0.4rem; flex-wrap:wrap;">
+                            <span>1D Top Mover: <strong class="text-cyan">${escHtml(sec.daily_leader || '--')}</strong>${sec.next_mover ? ` &bull; Coiled: <strong class="text-gold">${escHtml(sec.next_mover)}</strong>` : ''}</span>
+                            ${sec.is_dual_confirmed ? '<span class="text-green" style="font-weight:700;">DUAL 1D+1W</span>' : `<span>Avg RS: <strong>${sec.avg_rs_rating}</strong></span>`}
                         </div>
                     </div>
                 `).join('')}
             </div>
+            ${nicheSecs.length > 0 ? `
+                <div class="rs-niche-strip">
+                    <span class="rs-niche-label" title="Groups with only 1–2 stocks can show inflated 100% breadth from a single mover, so they are kept separate from major sectors.">
+                        <i class="fa-solid fa-seedling text-muted"></i> <strong>Niche / Small Groups (1–2 Stocks — Separate):</strong>
+                    </span>
+                    ${nicheSecs.map(ns => `
+                        <button type="button" class="rs-niche-chip ${state.rsPlaybookSector === ns.sector ? 'selected' : ''}" data-rssec="${escHtml(ns.sector)}" data-isniche="1">
+                            <strong>${escHtml(ns.sector)}</strong> (${ns.total_stocks}) &bull; 1D <span class="${ns.day_alpha >= 0 ? 'text-green' : 'text-red'}">${ns.day_alpha >= 0 ? '+' : ''}${ns.day_alpha}%</span> &bull; 1W <span class="${ns.week_alpha >= 0 ? 'text-green' : 'text-red'}">${ns.week_alpha >= 0 ? '+' : ''}${ns.week_alpha}%</span>
+                        </button>
+                    `).join('')}
+                </div>
+            ` : ''}
         </div>
 
         <!-- Step 2: Live Portfolio RS Exit & Hold Rules Audit -->
@@ -1389,7 +1417,7 @@ function renderRsPlaybookScreener() {
                                     <td><strong>${i + 1}</strong></td>
                                     <td>
                                         <strong>${escHtml(st.symbol)}</strong> ${rankBadge}
-                                        <small class="rs-row-name">${escHtml(st.name)} &bull; <span class="text-cyan">${escHtml(st.sector)}</span> ${st.sector_dual_confirmed ? '<span class="badge badge-success" style="font-size:0.58rem;">DUAL</span>' : ''}</small>
+                                        <small class="rs-row-name">${escHtml(st.name)} &bull; <span class="text-cyan">${escHtml(st.sector)}</span> ${st.sector_rating ? `<span class="badge ${escHtml(st.sector_badge || 'badge-neutral')}" style="font-size:0.55rem;">${escHtml(st.sector_rating)}</span>` : ''}</small>
                                     </td>
                                     <td style="white-space:nowrap;">
                                         <span class="badge badge-success" style="font-size:0.7rem;" title="NSE Top 2500 (MCap > 500 Cr) Rank #${st.nse_rank || '--'}/${st.nse_universe_size || '--'}">RS ${st.rs_rating}${st.nse_rank ? ` (#${st.nse_rank})` : ''}</span>
@@ -1473,6 +1501,22 @@ function renderRsPlaybookScreener() {
         });
     }
 
+    const tierABtn = document.getElementById('btn-rspb-tier-a');
+    if (tierABtn) {
+        tierABtn.addEventListener('click', () => {
+            state.rsPlaybookTierOnly = !state.rsPlaybookTierOnly;
+            renderRsPlaybookScreener();
+        });
+    }
+
+    const nicheBtn = document.getElementById('btn-rspb-niche');
+    if (nicheBtn) {
+        nicheBtn.addEventListener('click', () => {
+            state.rsPlaybookIncludeNiche = !state.rsPlaybookIncludeNiche;
+            renderRsPlaybookScreener();
+        });
+    }
+
     const pos3mBtn = document.getElementById('btn-rspb-pos3m');
     if (pos3mBtn) {
         pos3mBtn.addEventListener('click', () => {
@@ -1492,7 +1536,11 @@ function renderRsPlaybookScreener() {
     el.signalsContainer.querySelectorAll('[data-rssec]').forEach(box => {
         box.addEventListener('click', () => {
             const clicked = box.dataset.rssec;
-            state.rsPlaybookSector = (state.rsPlaybookSector === clicked) ? 'ALL' : clicked;
+            const isSelecting = (state.rsPlaybookSector !== clicked);
+            state.rsPlaybookSector = isSelecting ? clicked : 'ALL';
+            if (isSelecting && box.dataset.isniche === '1') {
+                state.rsPlaybookIncludeNiche = true;
+            }
             renderRsPlaybookScreener();
         });
     });

@@ -771,6 +771,7 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
     bench = sector_rotation_payload.get("benchmark") or {}
 
     leading_sectors = []
+    niche_sectors = []
     lagging_sectors = []
     sec_meta = {}
 
@@ -782,9 +783,39 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         w_br = float(s.get("up_week_breadth_pct", 0.0) or 0.0)
         avg_rs = float(s.get("avg_rs_rating", 0.0) or 0.0)
         total_cnt = int(s.get("total_stocks", 0) or 0)
-        is_dual = bool(total_cnt >= 2 and d_alpha > 0 and w_alpha > 0 and d_br >= 50.0 and w_br >= 50.0)
-        is_lead = bool(is_dual or (w_alpha > 0 and w_br >= 50.0) or (total_cnt >= 3 and d_alpha > 0 and d_br >= 50.0))
+        is_niche = bool(total_cnt < 3)
+        is_dual = bool(not is_niche and d_alpha > 0 and w_alpha > 0 and d_br >= 50.0 and w_br >= 50.0)
+        is_lead = bool(is_dual or (w_alpha > 0 and w_br >= 50.0) or (not is_niche and d_alpha > 0 and d_br >= 50.0))
         is_weak = bool((d_alpha < 0 and w_alpha < 0) or (d_br < 35.0 and w_br < 35.0))
+
+        # Normalized 0–100 Sector Strength Score (emphasizes Weekly Trend + Breadth + Avg RS + Sector Depth)
+        base_rs_pts = min(max((avg_rs - 60.0) / 38.0, 0.0), 1.0) * 28.0
+        breadth_pts = ((w_br * 0.65 + d_br * 0.35) / 100.0) * 28.0
+        alpha_pts = min(max(((w_alpha * 1.4) + (d_alpha * 0.8) + 3.0) / 10.0, 0.0), 1.0) * 26.0
+        size_pts = (min(total_cnt, 15) / 15.0) * 12.0
+        dual_pts = 6.0 if is_dual else 0.0
+        strength_score = round(min(100.0, max(1.0, base_rs_pts + breadth_pts + alpha_pts + size_pts + dual_pts)), 1)
+
+        if is_niche:
+            sec_rating = "NICHE (1–2 STOCKS)"
+            sec_badge = "badge-neutral"
+            tier_rank = 0
+        elif (w_alpha > 0 and w_br >= 50.0 and strength_score >= 68.0) or (is_dual and strength_score >= 65.0):
+            sec_rating = "STRONGEST (A+)"
+            sec_badge = "badge-success"
+            tier_rank = 3
+        elif (w_alpha > 0 and w_br >= 45.0) or (strength_score >= 58.0 and (d_alpha > 0 or w_alpha > 0)):
+            sec_rating = "STRONG (A)"
+            sec_badge = "badge-cyan"
+            tier_rank = 2
+        elif is_lead:
+            sec_rating = "MODERATE (B)"
+            sec_badge = "badge-warning"
+            tier_rank = 1
+        else:
+            sec_rating = "WEAK / LAGGING"
+            sec_badge = "badge-danger"
+            tier_rank = -1
 
         pb_score = round(
             (d_alpha * 1.4)
@@ -792,16 +823,21 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
             + (d_br * 0.08)
             + (w_br * 0.07)
             + (avg_rs * 0.25)
-            + (min(int(s.get("total_stocks", 0) or 0), 15) * 0.95)
+            + (min(total_cnt, 15) * 0.95)
             + (8.0 if is_dual else 0.0),
             1,
         )
         info = {
             "sector": sec_name,
-            "total_stocks": s.get("total_stocks", 0),
+            "total_stocks": total_cnt,
+            "is_niche": is_niche,
             "is_dual_confirmed": is_dual,
             "is_leading": is_lead,
             "is_weak": is_weak,
+            "sector_rating": sec_rating,
+            "sector_badge": sec_badge,
+            "sector_tier_rank": tier_rank,
+            "strength_score": strength_score,
             "day_alpha": d_alpha,
             "week_alpha": w_alpha,
             "avg_day_all": s.get("avg_day_all", 0.0),
@@ -814,14 +850,18 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
             "next_mover": (s.get("next_mover") or {}).get("symbol"),
         }
         sec_meta[sec_name] = info
-        if is_lead:
+        if is_niche:
+            if is_lead or d_alpha > 0 or w_alpha > 0 or d_br >= 50.0 or w_br >= 50.0:
+                niche_sectors.append(info)
+        elif is_lead:
             leading_sectors.append(info)
         elif is_weak:
             lagging_sectors.append(info)
 
-    leading_sectors.sort(key=lambda x: (1 if x["is_dual_confirmed"] else 0, x["playbook_score"]), reverse=True)
+    leading_sectors.sort(key=lambda x: (x["sector_tier_rank"], x["strength_score"], 1 if x["is_dual_confirmed"] else 0), reverse=True)
+    niche_sectors.sort(key=lambda x: (x["strength_score"], x["day_alpha"] + x["week_alpha"]), reverse=True)
     lagging_sectors.sort(key=lambda x: (x["day_alpha"] + x["week_alpha"]))
-    top_sector_names = {x["sector"] for x in leading_sectors[:8]}
+    top_sector_names = {x["sector"] for x in leading_sectors[:8]} | {x["sector"] for x in niche_sectors}
 
     enter_now = []
     wait_pullback = []
@@ -859,8 +899,14 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         t2 = round(cmp_p * 1.25, 2)
 
         is_dual_sec = bool(s_info and s_info.get("is_dual_confirmed"))
+        is_niche_sec = bool(s_info and s_info.get("is_niche"))
+        sec_rating_lbl = s_info.get("sector_rating", "MODERATE (B)") if s_info else "MODERATE (B)"
+        sec_badge_cls = s_info.get("sector_badge", "badge-warning") if s_info else "badge-warning"
+        sec_tier_rank = int(s_info.get("sector_tier_rank", 1)) if s_info else 1
+        sec_strength_sc = float(s_info.get("strength_score", 50.0)) if s_info else 50.0
         entry_score = round(
             rs_val
+            + (sec_tier_rank * 4.0)
             + (12.0 if is_dual_sec else 4.0)
             + (6.0 if is_pos_3m else -6.0)
             + (5.0 if is_inst_vol else 0.0)
@@ -875,6 +921,11 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
             "symbol": q["symbol"],
             "name": q.get("name", q["symbol"]),
             "sector": sec_name,
+            "is_niche_sector": is_niche_sec,
+            "sector_rating": sec_rating_lbl,
+            "sector_badge": sec_badge_cls,
+            "sector_tier_rank": sec_tier_rank,
+            "sector_strength_score": sec_strength_sc,
             "sector_dual_confirmed": is_dual_sec,
             "sector_alpha_1d": s_info.get("day_alpha", 0.0) if s_info else 0.0,
             "sector_alpha_1w": s_info.get("week_alpha", 0.0) if s_info else 0.0,
@@ -954,8 +1005,9 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
 
     enter_now.sort(
         key=lambda x: (
+            0 if x["is_niche_sector"] else 1,
+            x["sector_tier_rank"],
             1 if x["is_top2_sector_leader"] else 0,
-            1 if x["sector_dual_confirmed"] else 0,
             1 if x["is_positive_3m_rs"] else 0,
             x["rs_rating"],
             1 if x["is_inst_vol"] else 0,
@@ -964,7 +1016,7 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         ),
         reverse=True,
     )
-    wait_pullback.sort(key=lambda x: (1 if x["is_top2_sector_leader"] else 0, x["rs_rating"], x["day_chg_pct"]), reverse=True)
+    wait_pullback.sort(key=lambda x: (0 if x["is_niche_sector"] else 1, x["sector_tier_rank"], 1 if x["is_top2_sector_leader"] else 0, x["rs_rating"], x["day_chg_pct"]), reverse=True)
     watch_base.sort(key=lambda x: (x["rs_rating"], -x["pct_from_52w_high"]), reverse=True)
 
     return {
@@ -972,6 +1024,7 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         "market_regime": sector_rotation_payload.get("market_regime", {}),
         "rs_universe": sector_rotation_payload.get("rs_universe", {}),
         "leading_sectors": leading_sectors[:8],
+        "niche_sectors": niche_sectors,
         "lagging_sectors": lagging_sectors[:5],
         "enter_now": enter_now,
         "wait_pullback": wait_pullback,
@@ -1003,11 +1056,14 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
                     cached_data = json.load(f)
                     pb_cache = cached_data.get("rs_playbook") or {}
                     enter_sample = pb_cache.get("enter_now") or []
+                    lead_sample = pb_cache.get("leading_sectors") or []
                     rs_uni_meta = pb_cache.get("rs_universe") or {}
                     has_v2_fields = (
                         bool(pb_cache.get("market_regime"))
                         and rs_uni_meta.get("mcap_filter_cr") == 500
-                        and (len(enter_sample) == 0 or ("sector_rank" in enter_sample[0] and "ema21" in enter_sample[0] and "rs_3m_rating" in enter_sample[0]))
+                        and "niche_sectors" in pb_cache
+                        and (len(lead_sample) == 0 or "sector_rating" in lead_sample[0])
+                        and (len(enter_sample) == 0 or ("sector_rank" in enter_sample[0] and "ema21" in enter_sample[0] and "rs_3m_rating" in enter_sample[0] and "sector_rating" in enter_sample[0]))
                     )
                     if (
                         cached_data.get("signals")

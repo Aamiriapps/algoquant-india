@@ -4858,6 +4858,58 @@ body {
     flex-wrap: wrap;
 }
 
+.rs-sector-box.rs-tier-aplus {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), var(--bg-card));
+}
+
+.rs-sector-box.rs-tier-a {
+    border-color: rgba(6, 182, 212, 0.45);
+}
+
+.rs-sector-box.rs-tier-b {
+    border-color: rgba(245, 158, 11, 0.4);
+}
+
+.rs-niche-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px dashed rgba(148, 163, 184, 0.3);
+}
+
+.rs-niche-label {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-right: 0.25rem;
+}
+
+.rs-niche-chip {
+    background: rgba(30, 41, 59, 0.85);
+    color: var(--text-secondary);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 999px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.72rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.rs-niche-chip:hover {
+    border-color: var(--accent-cyan);
+    color: #fff;
+}
+
+.rs-niche-chip.selected {
+    border-color: #fbbf24;
+    color: #fff;
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.2);
+}
+
 
 
 
