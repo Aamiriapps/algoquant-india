@@ -289,6 +289,9 @@ function initEventListeners() {
             } else {
                 el.enhancedExplainer.classList.add('hidden');
             }
+            if (typeof syncScreenerFilterControls === 'function') {
+                syncScreenerFilterControls();
+            }
             renderSignals();
         });
     });
@@ -359,6 +362,23 @@ function initEventListeners() {
             }
         });
     });
+}
+
+function syncScreenerFilterControls() {
+    const filterPillsWrap = document.getElementById('filter-pills-container');
+    const sortSelectorWrap = document.getElementById('sort-selector-wrap');
+    const isCustomRsiSubtab = (state.mode === 'rsi') && (
+        state.activeTab === 'industries' ||
+        state.activeTab === 'sector_rotation' ||
+        state.activeTab === 'rs_playbook'
+    );
+    const hidePills = (state.mode === 'vivek' || state.mode === 'zanger' || isCustomRsiSubtab);
+    if (filterPillsWrap) {
+        filterPillsWrap.classList.toggle('hidden', hidePills);
+    }
+    if (sortSelectorWrap) {
+        sortSelectorWrap.classList.toggle('hidden', isCustomRsiSubtab);
+    }
 }
 
 // Switch between Daily Swing, Momentum Screener, Intraday Momentum, and Pro Swing Portfolio modes
@@ -446,20 +466,20 @@ function setMode(newMode) {
         if (tabIndustriesBtn) tabIndustriesBtn.classList.remove('hidden');
         if (tabSectorRotationBtn) tabSectorRotationBtn.classList.remove('hidden');
         if (tabRsPlaybookBtn) tabRsPlaybookBtn.classList.remove('hidden');
-        if (filterPillsWrap) filterPillsWrap.classList.remove('hidden');
         if (String(state.activeTab || '').startsWith('zanger_') || String(state.activeTab || '').startsWith('vivek_') || state.activeTab === 'enhanced') {
             state.activeTab = 'core';
             el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
         }
+        syncScreenerFilterControls();
     } else {
         hideAllExtraTabs();
         if (tabCoreBtn) tabCoreBtn.classList.remove('hidden');
         if (tabEnhancedBtn) tabEnhancedBtn.classList.remove('hidden');
-        if (filterPillsWrap) filterPillsWrap.classList.remove('hidden');
         if (state.activeTab === 'industries' || state.activeTab === 'sector_rotation' || state.activeTab === 'rs_playbook' || String(state.activeTab || '').startsWith('zanger_') || String(state.activeTab || '').startsWith('vivek_')) {
             state.activeTab = 'core';
             el.strategyTabs.forEach(t => t.classList.toggle('active', t.dataset.tab === 'core'));
         }
+        syncScreenerFilterControls();
     }
     if (el.enhancedExplainer && state.activeTab !== 'enhanced') {
         el.enhancedExplainer.classList.add('hidden');
@@ -1027,15 +1047,15 @@ function renderRsPlaybookScreener() {
     const rules = pb.rules || [];
     el.emptyState.classList.add('hidden');
 
-    const filterRows = (rows, applyTop2) => {
+    const filterRows = (rows, { applyTop2 = false, ignorePos3m = false, ignoreInstVol = false } = {}) => {
         let out = [...rows];
         if (state.rsPlaybookSector && state.rsPlaybookSector !== 'ALL') {
             out = out.filter(x => x.sector === state.rsPlaybookSector);
         }
-        if (state.rsPlaybookPos3mOnly) {
+        if (!ignorePos3m && state.rsPlaybookPos3mOnly) {
             out = out.filter(x => Number(x.rs_vs_nifty_3m || 0) > 0);
         }
-        if (state.rsPlaybookInstVolOnly) {
+        if (!ignoreInstVol && state.rsPlaybookInstVolOnly) {
             out = out.filter(x => Number(x.volume_ratio || 0) >= 1.3);
         }
         if (applyTop2) {
@@ -1051,12 +1071,12 @@ function renderRsPlaybookScreener() {
         return out;
     };
 
-    const enterBaseList = filterRows(enterAll, false);
-    const enterList = filterRows(enterAll, Boolean(state.rsPlaybookTop2Only));
-    const pullbackList = filterRows(pullbackAll, false);
-    const top2EnterCount = enterAll.filter(x => Number(x.sector_rank || 99) <= 2).length;
-    const pos3mEnterCount = enterAll.filter(x => Number(x.rs_vs_nifty_3m || 0) > 0).length;
-    const instVolEnterCount = enterAll.filter(x => Number(x.volume_ratio || 0) >= 1.3).length;
+    const enterBaseList = filterRows(enterAll, { applyTop2: false });
+    const enterList = filterRows(enterAll, { applyTop2: Boolean(state.rsPlaybookTop2Only) });
+    const pullbackList = filterRows(pullbackAll, { applyTop2: false });
+    const top2EnterCount = enterBaseList.filter(x => Number(x.sector_rank || 99) <= 2).length;
+    const pos3mEnterCount = filterRows(enterAll, { applyTop2: Boolean(state.rsPlaybookTop2Only), ignorePos3m: true }).filter(x => Number(x.rs_vs_nifty_3m || 0) > 0).length;
+    const instVolEnterCount = filterRows(enterAll, { applyTop2: Boolean(state.rsPlaybookTop2Only), ignoreInstVol: true }).filter(x => Number(x.volume_ratio || 0) >= 1.3).length;
 
     // Ensure all portfolios list is loaded so user can select any portfolio inside RS Playbook
     const allPorts = portfolioState.allPortfolios || [];
@@ -4734,6 +4754,9 @@ async function fetchPortfolioData(force = false) {
             if (data.portfolio_name) {
                 portfolioState.activePortfolioName = data.portfolio_name;
             }
+            if (force) {
+                state.rsPlaybookPortfolioCache = {};
+            }
             state.rsPlaybookPortfolioCache[portfolioState.activePortfolioId] = data;
 
             renderPortfolioSummary();
@@ -6009,6 +6032,7 @@ function bindPortfolioCardEvents() {
                     const resp = await fetch(`/api/portfolio/item?type=${type}&id=${id}&portfolio_id=${portfolioState.activePortfolioId || ''}`, { method: 'DELETE' });
                     const res = await resp.json();
                     if (res.success) {
+                        state.rsPlaybookPortfolioCache = {};
                         fetchPortfolioData(false);
                     } else {
                         alert(res.error || 'Failed to delete');
@@ -6521,6 +6545,7 @@ async function handlePortfolioAdd(e) {
             document.getElementById('subtab-watchlist').click();
         }
 
+        state.rsPlaybookPortfolioCache = {};
         fetchPortfolioData(false);
     } catch (err) {
         console.error('Add Error:', err);
@@ -6616,6 +6641,7 @@ async function handleSaveEdit(e) {
         }
 
         modal.classList.add('hidden');
+        state.rsPlaybookPortfolioCache = {};
         fetchPortfolioData(false);
     } catch (err) {
         console.error('Update Error:', err);
@@ -6751,6 +6777,7 @@ async function handleConfirmExitTrade(e) {
         } else {
             document.getElementById('subtab-history').click();
         }
+        state.rsPlaybookPortfolioCache = {};
         fetchPortfolioData(false);
     } catch (err) {
         console.error('Exit Trade Error:', err);

@@ -1571,14 +1571,25 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
                 f"Minervini Rule: {sym_u} [{rs_label}] is below RS 80 leadership. "
                 f"Hold ONLY above 21 EMA (₹{e21:,.2f}) / Supertrend (₹{h.get('trailing_sl', 0):,.2f}); exit immediately if 21 EMA breaks."
             )
+        elif curr_c < e21 and st_dir == -1:
+            rs_action = "EXIT / TRIM (21 EMA + SUPERTREND BROKEN)"
+            rs_badge = "danger"
+            rs_urgency = "EXIT"
+            rs_exit_count += 1
+            rs_msg = (
+                f"{rs_label} ({sec_name}) broke BELOW 21 EMA (₹{e21:,.2f}) AND flipped Supertrend SELL "
+                f"(resistance ₹{h.get('trailing_sl', 0):,.2f} vs CMP ₹{curr_c:,.2f}). Exit or trim aggressively until 21 EMA is reclaimed."
+            )
         elif curr_c < e21 or st_dir == -1:
             rs_action = "WATCH 21 EMA PULLBACK / TRIM"
             rs_badge = "warning"
             rs_urgency = "CAUTION"
-            rs_msg = (
-                f"{rs_label} ({sec_name}) testing below 21 EMA (₹{e21:,.2f}). "
-                f"Protect capital at Hard SL / Supertrend ₹{h.get('trailing_sl', 0):,.2f}; avoid adding until it reclaims 21 EMA."
+            support_note = (
+                f"Immediate 21 EMA support is ₹{e21:,.2f} (Supertrend flipped SELL at ₹{h.get('trailing_sl', 0):,.2f})"
+                if st_dir == -1
+                else f"Protect capital at Supertrend SL ₹{h.get('trailing_sl', 0):,.2f}; avoid adding until it reclaims 21 EMA (₹{e21:,.2f})"
             )
+            rs_msg = f"{rs_label} ({sec_name}) showing short-term weakness. {support_note}."
         else:
             alpha_txt = f" | Sector 1W Alpha {sec_alpha_1w:+.2f}%" if sec_alpha_1w is not None else ""
             qual_note = "" if in_rs_screen else " [Price RS >= 80; failed Screener fundamental screen]"

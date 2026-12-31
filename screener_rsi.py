@@ -781,8 +781,9 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
         d_br = float(s.get("up_today_breadth_pct", 0.0) or 0.0)
         w_br = float(s.get("up_week_breadth_pct", 0.0) or 0.0)
         avg_rs = float(s.get("avg_rs_rating", 0.0) or 0.0)
-        is_dual = bool(d_alpha > 0 and w_alpha > 0 and d_br >= 50.0 and w_br >= 50.0)
-        is_lead = bool(is_dual or (d_alpha > 0 and d_br >= 50.0) or (w_alpha > 0 and w_br >= 50.0))
+        total_cnt = int(s.get("total_stocks", 0) or 0)
+        is_dual = bool(total_cnt >= 2 and d_alpha > 0 and w_alpha > 0 and d_br >= 50.0 and w_br >= 50.0)
+        is_lead = bool(is_dual or (w_alpha > 0 and w_br >= 50.0) or (total_cnt >= 3 and d_alpha > 0 and d_br >= 50.0))
         is_weak = bool((d_alpha < 0 and w_alpha < 0) or (d_br < 35.0 and w_br < 35.0))
 
         pb_score = round(
@@ -908,12 +909,13 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
             "roce": (q.get("fundamentals") or {}).get("roce", 0.0),
         }
 
-        if st_dir_bull and rs_val >= 84 and (day_p > 4.5 or rsi_v > 71.0):
+        if st_dir_bull and rs_val >= 84 and (day_p > 4.5 or rsi_v > 71.0 or dist_21_pct > 12.0):
             card["playbook_bucket"] = "WAIT_PULLBACK"
             card["playbook_action"] = "WAIT FOR 21 EMA PULLBACK (EXTENDED)"
-            card["playbook_reason"] = f"Already extended (+{day_p}% 1D, RSI {rsi_v}, +{dist_21_pct}% vs 21 EMA) in leading {sec_name}. Stalk pullback toward 21 EMA ₹{pullback_target:,.1f}."
+            ext_reason = f"+{dist_21_pct}% above 21 EMA" if dist_21_pct > 12.0 else f"+{day_p}% 1D, RSI {rsi_v}, +{dist_21_pct}% vs 21 EMA"
+            card["playbook_reason"] = f"Already extended ({ext_reason}) in leading {sec_name}. Stalk pullback toward 21 EMA ₹{pullback_target:,.1f}."
             wait_pullback.append(card)
-        elif st_dir_bull and rs_val >= 84 and gap_52 <= 12.0 and -1.5 <= day_p <= 4.5 and rsi_v <= 71.0:
+        elif st_dir_bull and rs_val >= 84 and gap_52 <= 12.0 and -1.5 <= day_p <= 4.5 and rsi_v <= 71.0 and dist_21_pct <= 12.0:
             card["playbook_bucket"] = "ENTER_NOW"
             card["playbook_action"] = "ENTER NOW — COILED SECTOR LEADER"
             card["playbook_reason"] = (
