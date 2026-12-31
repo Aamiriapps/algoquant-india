@@ -873,7 +873,7 @@ function renderBloomingIndustries() {
         <!-- Industry Ranking Controls -->
         <div class="rs-ind-toolbar">
             <div class="rs-ind-toolbar-title">
-                <i class="fa-solid fa-layer-group text-cyan"></i> <strong>${groups.length} Blooming Industries</strong> (Grouped from Screener.in RS &gt; 80 Universe)
+                <i class="fa-solid fa-layer-group text-cyan"></i> <strong>${groups.length} Blooming Industries</strong> (RS &amp; 3M RS ranked vs ${(state.rsPlaybook && state.rsPlaybook.rs_universe && state.rsPlaybook.rs_universe.universe_size) ? Number(state.rsPlaybook.rs_universe.universe_size).toLocaleString('en-IN') : '1,700+'} NSE &gt; ₹500 Cr stocks)
             </div>
             <div class="rs-ind-sort-pills">
                 <button class="pill ${state.industrySortBy === 'bloom_score' ? 'active' : ''}" data-indsort="bloom_score">Bloom Score (Strength + Breadth)</button>
@@ -962,7 +962,7 @@ function renderBloomingIndustries() {
                                     <td><strong>${escHtml(st.symbol)}</strong> <small class="rs-row-name">${escHtml(st.name)}</small></td>
                                     <td><small>${escHtml(st.sub_industry || g.industry)}</small></td>
                                     <td>₹${Number(st.current_price || 0).toLocaleString('en-IN')}</td>
-                                    <td><span class="badge badge-success" style="font-size:0.68rem;">${st.rs_rating}</span></td>
+                                    <td><span class="badge badge-success" style="font-size:0.68rem;" title="Rank #${st.nse_rank || '--'}/${st.nse_universe_size || '--'} NSE > ₹500 Cr">${st.rs_rating}${st.rs_3m_rating ? ` / 3M:${st.rs_3m_rating}` : ''}</span></td>
                                     <td class="${st.roc20 >= 0 ? 'text-green' : 'text-red'}">${st.roc20 >= 0 ? '+' : ''}${st.roc20}%</td>
                                     <td class="${st.roc60 >= 0 ? 'text-green' : 'text-red'}">${st.roc60 >= 0 ? '+' : ''}${st.roc60}%</td>
                                     <td class="${st.rs_vs_nifty_3m >= 0 ? 'text-cyan' : 'text-red'}">${st.rs_vs_nifty_3m >= 0 ? '+' : ''}${st.rs_vs_nifty_3m}%</td>
@@ -1707,7 +1707,7 @@ function renderSectorRotation() {
                 <span><strong>Up This Week (1W):</strong> <strong class="text-cyan">${bench.total_up_week || 0} / ${bench.total_universe || 0}</strong> stocks</span>
             </div>
             <div style="font-size: 0.75rem; color: var(--text-muted);">
-                Spot green sectors &amp; coiled high-RS peers poised for follow-through moves
+                ${(rotData.rs_universe && rotData.rs_universe.universe_size) ? `RS &amp; 3M RS vs ${Number(rotData.rs_universe.universe_size).toLocaleString('en-IN')} NSE (MCap &gt; ₹${rotData.rs_universe.mcap_filter_cr || 500} Cr)` : 'Spot green sectors &amp; coiled high-RS peers poised for follow-through moves'}
             </div>
         </div>
 
@@ -1923,7 +1923,7 @@ function renderSectorRotation() {
                                     <td class="${clsPct(st.week_chg_pct)}"><strong>${fmtPct(st.week_chg_pct)}</strong></td>
                                     <td class="${clsPct(st.roc20)}">${fmtPct(st.roc20)}</td>
                                     <td><strong class="${st.volume_ratio >= 1.5 ? 'text-gold' : ''}">${st.volume_ratio}x</strong></td>
-                                    <td><span class="badge badge-success" style="font-size:0.68rem;">${st.rs_rating}</span></td>
+                                    <td><span class="badge badge-success" style="font-size:0.68rem;" title="Rank #${st.nse_rank || '--'}/${st.nse_universe_size || '--'} NSE > ₹500 Cr">${st.rs_rating}${st.rs_3m_rating ? ` / 3M:${st.rs_3m_rating}` : ''}</span></td>
                                     <td>${st.pct_from_52w_high}%</td>
                                     <td>${roleBadgeHtml(st.rotation_role)}</td>
                                     <td>
@@ -3691,7 +3691,8 @@ function createSignalCard(s) {
                 <span>Timeframe: <strong>${s.timeframe || 'Daily'}</strong></span>
                 <span>&bull;</span>
                 <span>RSI: <strong>${s.rsi14 !== undefined ? s.rsi14 : (s.daily_rsi || '--')}</strong></span>
-                ${s.rs_rating !== undefined ? `<span>&bull;</span><span>RS Rating: <strong class="text-green">${s.rs_rating}</strong></span>` : ''}
+                ${s.rs_rating !== undefined ? `<span>&bull;</span><span>RS Rating: <strong class="text-green">${s.rs_rating}/99</strong>${s.nse_rank ? ` <small class="text-muted">(#${s.nse_rank}/${s.nse_universe_size} NSE &gt;500Cr)</small>` : ''}</span>` : ''}
+                ${s.rs_3m_rating !== undefined ? `<span>&bull;</span><span>3M RS: <strong class="text-cyan">${s.rs_3m_rating}/99</strong></span>` : ''}
                 ${s.day_chg_pct !== undefined ? `<span>&bull;</span><span>1D: <strong class="${s.day_chg_pct >= 0 ? 'text-green' : 'text-red'}">${s.day_chg_pct > 0 ? '+' : ''}${s.day_chg_pct}%</strong></span>` : ''}
                 ${s.week_chg_pct !== undefined ? `<span>&bull;</span><span>1W: <strong class="${s.week_chg_pct >= 0 ? 'text-green' : 'text-red'}">${s.week_chg_pct > 0 ? '+' : ''}${s.week_chg_pct}%</strong></span>` : ''}
                 ${s.rs_composite !== undefined ? `<span>&bull;</span><span>RS Score: <strong class="text-cyan">${s.rs_composite > 0 ? '+' : ''}${s.rs_composite}</strong></span>` : ''}
