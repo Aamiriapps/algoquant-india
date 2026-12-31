@@ -1019,6 +1019,7 @@ function renderRsPlaybookScreener() {
     const pb = state.rsPlaybook || {};
     const bench = pb.benchmark || {};
     const regime = pb.market_regime || {};
+    const rsUni = pb.rs_universe || {};
     const leadingSecs = pb.leading_sectors || [];
     const laggingSecs = pb.lagging_sectors || [];
     const enterAll = pb.enter_now || [];
@@ -1197,7 +1198,7 @@ function renderRsPlaybookScreener() {
                     <span>&bull;</span>
                     <span><i class="fa-solid fa-triangle-exclamation text-red"></i> <strong>${escHtml(portName)} RS Exits:</strong> <strong class="text-red">${rsExits.length}</strong> Exit / <strong class="text-amber">${rsCautions.length}</strong> Caution</span>
                 </div>
-                <div style="font-size:0.74rem; color:var(--text-muted);">O'Neil &bull; Weinstein &bull; Minervini &bull; Livermore RS Playbook</div>
+                <div style="font-size:0.74rem; color:var(--text-muted);">${rsUni.universe_size ? `RS vs ${Number(rsUni.universe_size).toLocaleString('en-IN')} NSE (MCap &gt; ₹${rsUni.mcap_filter_cr || 500} Cr)` : "O'Neil &bull; Weinstein &bull; Minervini &bull; Livermore RS Playbook"}</div>
             </div>
 
             <div class="rs-playbook-rules-grid">
@@ -1309,7 +1310,7 @@ function renderRsPlaybookScreener() {
                                     <td><strong>${escHtml(h.symbol)}</strong><small class="rs-row-name">${escHtml(rc.sector || h.sector || '')}</small></td>
                                     ${selectedPid === 'ALL' ? `<td><span class="badge badge-cyan" style="font-size:0.66rem;">${escHtml(h._portfolio_name || '')}</span></td>` : ''}
                                     <td>₹${Number(h.current_price || 0).toLocaleString('en-IN')} <small class="rs-row-name">21 EMA ₹${Number(h.ema21 || 0).toLocaleString('en-IN')} (<strong class="${(h.dist_from_ema21_pct || 0) >= 0 ? 'text-green' : 'text-red'}">${(h.dist_from_ema21_pct || 0) >= 0 ? '+' : ''}${h.dist_from_ema21_pct || 0}%</strong>)</small></td>
-                                    <td>${rc.in_rs_80 ? `<span class="badge badge-success" style="font-size:0.68rem;">RS ${rc.rs_rating}/100</span>` : `<span class="badge badge-neutral" style="font-size:0.68rem;">Outside RS &gt; 80</span>`}</td>
+                                    <td>${rc.rs_rating !== null && rc.rs_rating !== undefined ? `<span class="badge ${rc.in_rs_80 ? 'badge-success' : 'badge-warning'}" style="font-size:0.68rem;">RS ${rc.rs_rating}/99</span><small class="rs-row-name">${rc.rs_3m_rating ? `3M RS ${rc.rs_3m_rating}` : ''}${rc.nse_rank ? ` &bull; #${rc.nse_rank}/${rc.nse_universe_size || ''}` : ''}</small>` : `<span class="badge badge-neutral" style="font-size:0.68rem;">Outside RS &gt; 80</span>`}</td>
                                     <td><span class="${h.supertrend_dir === 1 ? 'text-green' : 'text-red'}" style="font-weight:700; font-size:0.76rem;">${h.supertrend_dir === 1 ? 'Bullish' : 'SELL'} (₹${h.trailing_sl})</span></td>
                                     <td><span class="badge ${badgeCls}" style="font-size:0.68rem;">${escHtml(rc.action || 'HOLD')}</span></td>
                                     <td style="font-size:0.74rem; color:var(--text-secondary); max-width:340px; white-space:normal;">${escHtml(rc.message || '')}</td>
@@ -1371,8 +1372,8 @@ function renderRsPlaybookScreener() {
                                         <small class="rs-row-name">${escHtml(st.name)} &bull; <span class="text-cyan">${escHtml(st.sector)}</span> ${st.sector_dual_confirmed ? '<span class="badge badge-success" style="font-size:0.58rem;">DUAL</span>' : ''}</small>
                                     </td>
                                     <td style="white-space:nowrap;">
-                                        <span class="badge badge-success" style="font-size:0.7rem;">RS ${st.rs_rating}</span>
-                                        <small class="rs-row-name">3M vs Nifty: <strong class="${rs3m > 0 ? 'text-green' : 'text-red'}">${rs3m >= 0 ? '+' : ''}${rs3m}%</strong></small>
+                                        <span class="badge badge-success" style="font-size:0.7rem;" title="NSE Top 2500 (MCap > 500 Cr) Rank #${st.nse_rank || '--'}/${st.nse_universe_size || '--'}">RS ${st.rs_rating}${st.nse_rank ? ` (#${st.nse_rank})` : ''}</span>
+                                        <small class="rs-row-name">3M RS: <strong>${st.rs_3m_rating || st.rs_rating}</strong> &bull; vs Nifty: <strong class="${rs3m > 0 ? 'text-green' : 'text-red'}">${rs3m >= 0 ? '+' : ''}${rs3m}%</strong></small>
                                     </td>
                                     <td>₹${Number(st.current_price || 0).toLocaleString('en-IN')}</td>
                                     <td style="white-space:nowrap;">
@@ -5215,7 +5216,7 @@ function renderHoldings() {
                             <span>
                                 <i class="fa-solid fa-chess-queen ${h.rs_exit_coach.badge === 'danger' ? 'text-red' : (h.rs_exit_coach.badge === 'warning' ? 'text-amber' : 'text-green')}"></i>
                                 RS THEORY EXIT &amp; ROTATION COACH
-                                ${h.rs_exit_coach.in_rs_80 ? `<span class="badge badge-success" style="font-size:0.65rem; margin-left:0.35rem;">RS ${h.rs_exit_coach.rs_rating}/100</span>` : `<span class="badge badge-neutral" style="font-size:0.65rem; margin-left:0.35rem;">Outside RS &gt; 80</span>`}
+                                ${h.rs_exit_coach.rs_rating !== null && h.rs_exit_coach.rs_rating !== undefined ? `<span class="badge ${h.rs_exit_coach.in_rs_80 ? 'badge-success' : 'badge-warning'}" style="font-size:0.65rem; margin-left:0.35rem;">RS ${h.rs_exit_coach.rs_rating}/99${h.rs_exit_coach.nse_rank ? ` (#${h.rs_exit_coach.nse_rank}/${h.rs_exit_coach.nse_universe_size})` : ''}</span>` : `<span class="badge badge-neutral" style="font-size:0.65rem; margin-left:0.35rem;">Outside RS &gt; 80</span>`}
                             </span>
                             <span class="badge badge-${h.rs_exit_coach.badge}" style="font-size:0.7rem;">${escHtml(h.rs_exit_coach.action)}</span>
                         </div>

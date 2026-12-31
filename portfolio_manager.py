@@ -409,6 +409,15 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
     curr_adx = float(df["adx14"].iloc[-1]) if "adx14" in df.columns and not pd.isna(df["adx14"].iloc[-1]) else 20.0
     curr_macd_h = float(df["macd_hist"].iloc[-1]) if "macd_hist" in df.columns and not pd.isna(df["macd_hist"].iloc[-1]) else 0.0
     curr_roc20 = float(df["roc20"].iloc[-1]) if "roc20" in df.columns and not pd.isna(df["roc20"].iloc[-1]) else 0.0
+    if "roc60" in df.columns and not pd.isna(df["roc60"].iloc[-1]):
+        curr_roc60 = float(df["roc60"].iloc[-1])
+    elif len(df) >= 61 and float(df["close"].iloc[-61]) > 0:
+        curr_roc60 = ((curr_close / float(df["close"].iloc[-61])) - 1.0) * 100.0
+    else:
+        curr_roc60 = curr_roc20 * 2.0
+    curr_roc126 = ((curr_close / float(df["close"].iloc[-126])) - 1.0) * 100.0 if (len(df) >= 126 and float(df["close"].iloc[-126]) > 0) else curr_roc60 * 1.4
+    curr_roc250 = ((curr_close / float(df["close"].iloc[0])) - 1.0) * 100.0 if (len(df) >= 200 and float(df["close"].iloc[0]) > 0) else curr_roc126 * 1.5
+    curr_rs_comp = round(0.30 * curr_roc20 + 0.35 * curr_roc60 + 0.20 * curr_roc126 + 0.15 * curr_roc250, 2)
     
     curr_vol = float(df["volume"].iloc[-1])
     curr_vol_ma = float(df["vol_sma20"].iloc[-1]) if not pd.isna(df["vol_sma20"].iloc[-1]) else curr_vol
@@ -601,6 +610,8 @@ def analyze_single_stock(symbol: str, is_bought: bool = False, buy_price: float 
         "rsi14": round(curr_rsi, 1),
         "adx14": round(curr_adx, 1),
         "roc20": round(curr_roc20, 2),
+        "roc60": round(curr_roc60, 2),
+        "rs_composite": curr_rs_comp,
         "momentum_score": mom_score,
         "momentum_regime": momentum_regime,
         "momentum_badge": momentum_badge,
@@ -1495,12 +1506,38 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
         except Exception:
             pass
 
+    try:
+        from nse_rs_universe import lookup_nse_rs as _lookup_nse_rs
+    except Exception:
+        _lookup_nse_rs = None
+
     rs_exit_count = 0
     for h in analyzed_holdings:
         sym_u = (h.get("symbol") or "").upper()
         rs_match = rs_signals_map.get(sym_u)
-        in_rs_80 = bool(rs_match)
-        rs_rating = int(rs_match.get("rs_rating", 0)) if rs_match else None
+        nse_info = (
+            _lookup_nse_rs(sym_u, rs_composite=h.get("rs_composite"), roc60=h.get("roc60"), auto_build=False)
+            if _lookup_nse_rs
+            else None
+        )
+        in_rs_screen = bool(rs_match)
+        if rs_match:
+            rs_rating = int(rs_match.get("rs_rating", 0))
+            rs_3m_rating = int(rs_match.get("rs_3m_rating") or (nse_info or {}).get("rs_3m_rating") or rs_rating)
+            nse_rank = rs_match.get("nse_rank") or (nse_info or {}).get("nse_rank")
+            nse_univ_sz = rs_match.get("nse_universe_size") or (nse_info or {}).get("nse_universe_size")
+        elif nse_info:
+            rs_rating = int(nse_info.get("rs_rating", 0))
+            rs_3m_rating = int(nse_info.get("rs_3m_rating", rs_rating))
+            nse_rank = nse_info.get("nse_rank")
+            nse_univ_sz = nse_info.get("nse_universe_size")
+        else:
+            rs_rating = None
+            rs_3m_rating = None
+            nse_rank = None
+            nse_univ_sz = None
+
+        in_rs_80 = bool(in_rs_screen or (rs_rating is not None and rs_rating >= 80))
         sec_name = (rs_match.get("sub_industry") or rs_match.get("sector")) if rs_match else (h.get("sector") or "Equities")
         sec_info = rs_sec_map.get(sec_name)
         sec_alpha_1d = float(sec_info.get("day_alpha_vs_nifty", 0.0)) if sec_info else None
@@ -1511,6 +1548,11 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
         e21 = float(h.get("ema21") or curr_c)
         st_dir = int(h.get("supertrend_dir", 1))
         pat_str = str(h.get("pattern") or "")
+        rs_label = (
+            f"RS {rs_rating}/99 (3M RS {rs_3m_rating}, #{nse_rank}/{nse_univ_sz} NSE >500Cr)"
+            if (rs_rating is not None and nse_rank and nse_univ_sz)
+            else (f"RS {rs_rating}/99" if rs_rating is not None else "Below RS > 80 Leaders")
+        )
 
         if (not in_rs_80 and (curr_c < e21 or st_dir == -1 or "Downtrend" in pat_str)) or (sec_is_weak and curr_c < e21 and st_dir == -1):
             rs_action = "EXIT / ROTATE OUT (RS RULE)"
@@ -1518,15 +1560,15 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
             rs_urgency = "EXIT"
             rs_exit_count += 1
             rs_msg = (
-                f"O'Neil / Weinstein Exit Rule: {sym_u} is outside RS > 80 leaders and trading below 21 EMA (₹{e21:,.2f}). "
-                f"Cut laggard & rotate into Top Leading Sector RS >= 85 coiled leaders."
+                f"O'Neil / Weinstein Exit Rule: {sym_u} [{rs_label}] is below RS 80 leadership and trading below 21 EMA (₹{e21:,.2f}). "
+                f"Cut laggard & rotate into Top Leading Sector RS >= 84 coiled leaders."
             )
         elif not in_rs_80:
             rs_action = "CAUTION / TIGHT LEASH (NON-RS)"
             rs_badge = "warning"
             rs_urgency = "CAUTION"
             rs_msg = (
-                f"Minervini Rule: {sym_u} is not in RS > 80 leaders (weaker 3M relative strength). "
+                f"Minervini Rule: {sym_u} [{rs_label}] is below RS 80 leadership. "
                 f"Hold ONLY above 21 EMA (₹{e21:,.2f}) / Supertrend (₹{h.get('trailing_sl', 0):,.2f}); exit immediately if 21 EMA breaks."
             )
         elif curr_c < e21 or st_dir == -1:
@@ -1534,22 +1576,27 @@ def analyze_entire_portfolio(portfolio_id: str = None, force_refresh: bool = Fal
             rs_badge = "warning"
             rs_urgency = "CAUTION"
             rs_msg = (
-                f"RS {rs_rating}/100 leader ({sec_name}) testing below 21 EMA (₹{e21:,.2f}). "
+                f"{rs_label} ({sec_name}) testing below 21 EMA (₹{e21:,.2f}). "
                 f"Protect capital at Hard SL / Supertrend ₹{h.get('trailing_sl', 0):,.2f}; avoid adding until it reclaims 21 EMA."
             )
         else:
             alpha_txt = f" | Sector 1W Alpha {sec_alpha_1w:+.2f}%" if sec_alpha_1w is not None else ""
-            rs_action = "HOLD & TRAIL 21 EMA (RS LEADER)"
-            rs_badge = "success"
+            qual_note = "" if in_rs_screen else " [Price RS >= 80; failed Screener fundamental screen]"
+            rs_action = "HOLD & TRAIL 21 EMA (RS LEADER)" if in_rs_screen else "HOLD PRICE RS LEADER (WATCH FUND.)"
+            rs_badge = "success" if in_rs_screen else "warning"
             rs_urgency = "HOLD"
             rs_msg = (
-                f"O'Neil / Weinstein RS Leader (RS {rs_rating}/100 in {sec_name}{alpha_txt}): "
+                f"O'Neil / Weinstein RS Leader [{rs_label} in {sec_name}{alpha_txt}]{qual_note}: "
                 f"Above 21 EMA (₹{e21:,.2f}) & Supertrend Green. Let winner run; exit only if daily close breaks 21 EMA or SL."
             )
 
         h["rs_exit_coach"] = {
             "in_rs_80": in_rs_80,
+            "in_rs_screen": in_rs_screen,
             "rs_rating": rs_rating,
+            "rs_3m_rating": rs_3m_rating,
+            "nse_rank": nse_rank,
+            "nse_universe_size": nse_univ_sz,
             "sector": sec_name,
             "sector_alpha_1d": sec_alpha_1d,
             "sector_alpha_1w": sec_alpha_1w,

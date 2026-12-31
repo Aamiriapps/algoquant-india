@@ -457,7 +457,20 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
     except Exception:
         pass
 
-    # 3. Assign Industry + RS vs Nifty + RS Rating (81-99)
+    # 3. Assign Industry + True NSE Top-2500 (MCap > 500 Cr) 1–99 Percentile RS Rating + RS vs Nifty
+    rs_universe_meta = {}
+    try:
+        from nse_rs_universe import get_nse_2500_universe, lookup_nse_rs, get_rs_universe_meta
+        nse_uni = get_nse_2500_universe(
+            force_refresh=False,
+            extra_symbols=[s.get("symbol") for s in qualified if s.get("symbol")],
+            allow_build=True,
+        )
+        rs_universe_meta = get_rs_universe_meta(nse_uni)
+    except Exception:
+        nse_uni = None
+        lookup_nse_rs = None
+
     n = len(qualified)
     by_rs = sorted(range(n), key=lambda i: float(qualified[i].get("rs_composite", qualified[i].get("roc60", 0.0))))
     for rank_idx, orig_idx in enumerate(by_rs):
@@ -470,7 +483,24 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
         s["sub_industry"] = sub_industry
 
         pct_rank = (rank_idx / max(1, n - 1)) if n > 1 else 1.0
-        s["rs_rating"] = int(round(81 + 18 * pct_rank))
+        fallback_rs = int(round(81 + 18 * pct_rank))
+        nse_info = (
+            lookup_nse_rs(sym, rs_composite=s.get("rs_composite"), roc60=s.get("roc60"), auto_build=False)
+            if (nse_uni and lookup_nse_rs)
+            else None
+        )
+        if nse_info:
+            s["rs_rating"] = int(nse_info["rs_rating"])
+            s["rs_3m_rating"] = int(nse_info["rs_3m_rating"])
+            s["nse_rank"] = int(nse_info["nse_rank"])
+            s["nse_universe_size"] = int(nse_info["nse_universe_size"])
+            s["rs_basis"] = f"Top {nse_info['nse_universe_size']} NSE (MCap > ₹500 Cr)"
+        else:
+            s["rs_rating"] = fallback_rs
+            s["rs_3m_rating"] = fallback_rs
+            s["nse_rank"] = n - rank_idx
+            s["nse_universe_size"] = n
+            s["rs_basis"] = f"RS Pool ({n})"
         s["rs_vs_nifty_3m"] = round(float(s.get("roc60", 0.0)) - nifty_roc60, 2)
 
     # 4. Group by Industry and identify Blooming Industries + #1 Leader
@@ -532,6 +562,9 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
                 "volume_ratio": vol_r,
                 "pct_from_52w_high": gap_52w,
                 "rs_rating": rs_rat,
+                "rs_3m_rating": x.get("rs_3m_rating", rs_rat),
+                "nse_rank": x.get("nse_rank"),
+                "nse_universe_size": x.get("nse_universe_size"),
                 "rs_composite": x.get("rs_composite", 0.0),
                 "rs_vs_nifty_3m": x.get("rs_vs_nifty_3m", 0.0),
                 "rsi14": x.get("rsi14", 0.0),
@@ -716,6 +749,7 @@ def enrich_rs_metrics_and_industries(qualified: list) -> tuple[list, list, dict,
             "total_universe": len(qualified),
         },
         "market_regime": market_regime,
+        "rs_universe": rs_universe_meta,
         "top_daily_sector": by_daily_rot[0] if by_daily_rot else None,
         "top_weekly_sector": by_weekly_rot[0] if by_weekly_rot else None,
         "sectors": by_daily_rot,
@@ -841,6 +875,9 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
             "roc20": float(q.get("roc20") or 0.0),
             "roc60": float(q.get("roc60") or 0.0),
             "rs_rating": rs_val,
+            "rs_3m_rating": int(q.get("rs_3m_rating") or rs_val),
+            "nse_rank": q.get("nse_rank"),
+            "nse_universe_size": q.get("nse_universe_size"),
             "rs_vs_nifty_3m": rs_3m_alpha,
             "is_positive_3m_rs": is_pos_3m,
             "is_inst_vol": is_inst_vol,
@@ -922,6 +959,7 @@ def build_rs_playbook(qualified: list, sector_rotation_payload: dict) -> dict:
     return {
         "benchmark": bench,
         "market_regime": sector_rotation_payload.get("market_regime", {}),
+        "rs_universe": sector_rotation_payload.get("rs_universe", {}),
         "leading_sectors": leading_sectors[:6],
         "lagging_sectors": lagging_sectors[:5],
         "enter_now": enter_now,
@@ -954,8 +992,11 @@ def run_rsi_screener(max_workers: int = 15, force_refresh: bool = False) -> dict
                     cached_data = json.load(f)
                     pb_cache = cached_data.get("rs_playbook") or {}
                     enter_sample = pb_cache.get("enter_now") or []
-                    has_v2_fields = bool(pb_cache.get("market_regime")) and (
-                        len(enter_sample) == 0 or ("sector_rank" in enter_sample[0] and "ema21" in enter_sample[0])
+                    rs_uni_meta = pb_cache.get("rs_universe") or {}
+                    has_v2_fields = (
+                        bool(pb_cache.get("market_regime"))
+                        and rs_uni_meta.get("mcap_filter_cr") == 500
+                        and (len(enter_sample) == 0 or ("sector_rank" in enter_sample[0] and "ema21" in enter_sample[0] and "rs_3m_rating" in enter_sample[0]))
                     )
                     if (
                         cached_data.get("signals")

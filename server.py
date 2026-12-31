@@ -634,6 +634,22 @@ def api_tracker():
 # PRO SWING TRADER PORTFOLIO & REAL-TIME ANALYZER ENDPOINTS
 # ==============================================================================
 
+@app.route("/api/rs-universe", methods=["GET"])
+def api_rs_universe():
+    """Returns Top 2,500 NSE (MCap > 500 Cr) RS Universe metadata and optional symbol lookup."""
+    force = request.args.get("refresh", "false").lower() == "true"
+    sym = (request.args.get("symbol") or "").strip().upper()
+    try:
+        from nse_rs_universe import get_nse_2500_universe, get_rs_universe_meta, lookup_nse_rs
+        uni = get_nse_2500_universe(force_refresh=force, allow_build=True)
+        meta = get_rs_universe_meta(uni)
+        out = {"status": "success", "rs_universe": meta}
+        if sym:
+            out["stock"] = lookup_nse_rs(sym, auto_build=False)
+        return jsonify(out)
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e)}), 500
+
 @app.route("/api/portfolios", methods=["GET"])
 def api_list_portfolios():
     """Lists metadata for all user portfolios and which one is active."""
